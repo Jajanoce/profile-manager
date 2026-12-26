@@ -500,12 +500,36 @@
 
 	/* ---------------- rendering: sidebar ---------------- */
 
+	function recordMetaText(record) {
+		var values = record && record.values && typeof record.values === 'object' ? record.values : {};
+		var voice = typeof values['voice-id'] === 'string' ? values['voice-id'].trim() : '';
+		var count = 0;
+		logic.ID_SET_FIELDS.forEach(function (fieldId) {
+			if (Array.isArray(values[fieldId])) {
+				count += values[fieldId].filter(function (item) { return typeof item === 'string'; }).length;
+			}
+		});
+		var voicePart = voice.length > 0 ? voice : 'text-only';
+		return voicePart + ' \u00B7 ' + count + (count === 1 ? ' anim' : ' anims');
+	}
+
+	function buildBadge(className, text) {
+		var badge = h('span', { className: 'badge ' + className });
+		badge.appendChild(h('span', { className: 'badge-mark', attrs: { 'aria-hidden': 'true' }, text: '\u25A0' }));
+		badge.appendChild(document.createTextNode(' ' + text));
+		return badge;
+	}
+
 	function renderSidebar() {
 		var list = $('profile-list');
 		var foot = $('sidebar-foot');
 		var search = $('profile-search');
 		var newBtn = $('new-btn');
+		var countEl = $('profiles-count');
 		var unavailable = state.loading || !!state.loadError;
+		if (countEl) {
+			countEl.textContent = unavailable ? 'PROFILES' : 'PROFILES (' + state.records.length + ')';
+		}
 		if (search) {
 			search.disabled = unavailable;
 			if (search.value !== state.search) search.value = state.search;
@@ -544,7 +568,7 @@
 			return;
 		}
 		if (state.records.length === 0) {
-			list.appendChild(h('p', { className: 'sidebar-empty', text: 'No profiles yet. Use “New profile” to create the first one.' }));
+			list.appendChild(h('p', { className: 'sidebar-empty', text: 'No profiles yet. Use “+ New” to create the first one.' }));
 			return;
 		}
 		var filtered = state.records.filter(function (record) {
@@ -557,21 +581,22 @@
 		var activeId = logic.findActiveRecordId(state.records, state.companion, MOD_ID);
 		filtered.forEach(function (record) {
 			var isOpen = state.editingMode === 'edit' && state.editingId === record.id;
+			var isSelected = state.selection === record.id;
 			var label = logic.recordLabel(record);
 			var row = h('button', {
-				className: 'profile-row' + (isOpen ? ' is-open' : ''),
+				className: 'profile-row' + (isOpen || isSelected ? ' is-open' : ''),
 				attrs: {
 					type: 'button',
 					'aria-current': isOpen ? 'true' : null,
-					title: label
+					title: label + ' \u2014 ' + recordMetaText(record)
 				}
 			});
-			row.appendChild(h('span', { className: 'profile-row-name', text: label }));
-			var meta = h('span', { className: 'profile-row-meta' });
-			if (label !== record.id) meta.appendChild(h('span', { className: 'profile-row-id', text: record.id }));
-			if (state.selection === record.id) meta.appendChild(h('span', { className: 'badge badge-selected', text: 'Selected' }));
-			if (activeId === record.id) meta.appendChild(h('span', { className: 'badge badge-active', text: 'Active on companion' }));
-			if (meta.childNodes.length > 0) row.appendChild(meta);
+			var top = h('span', { className: 'profile-row-top' });
+			top.appendChild(h('span', { className: 'profile-row-name', text: label }));
+			if (activeId === record.id) top.appendChild(buildBadge('badge-active', 'ACTIVE'));
+			else if (isSelected) top.appendChild(buildBadge('badge-selected', 'SELECTED'));
+			row.appendChild(top);
+			row.appendChild(h('span', { className: 'profile-row-meta', text: recordMetaText(record) }));
 			row.addEventListener('click', function () { handleRowClick(record.id); });
 			list.appendChild(row);
 		});
@@ -584,35 +609,46 @@
 		renderDetail();
 	}
 
+	function renderStaticHeader(title, subtitle) {
+		var header = $('app-header');
+		if (!header) return;
+		header.textContent = '';
+		var identity = h('div', { className: 'header-identity' });
+		identity.appendChild(h('h1', { className: 'detail-title', attrs: { id: 'detail-title' }, text: title }));
+		if (subtitle) identity.appendChild(h('p', { className: 'detail-subtitle', attrs: { id: 'detail-subtitle' }, text: subtitle }));
+		header.appendChild(identity);
+	}
+
 	function renderDetail() {
 		var root = $('detail-root');
 		if (!root) return;
 		root.textContent = '';
 		if (state.loading) {
+			renderStaticHeader('Profile Manager', 'Connecting to the Mod Host…');
 			root.appendChild(renderLoadingState());
 			return;
 		}
 		if (state.loadError) {
+			renderStaticHeader('Profile Manager', 'Profiles unavailable');
 			root.appendChild(renderErrorState());
 			return;
 		}
 		if (state.editingMode === 'none') {
+			renderStaticHeader('Profile Manager', 'No profile selected');
 			root.appendChild(renderEmptyState());
 			return;
 		}
-		root.appendChild(buildHeader());
-		root.appendChild(h('div', { className: 'companion-bar', attrs: { id: 'companion-bar' } }));
-		var scroll = h('div', { className: 'detail-scroll', attrs: { id: 'detail-scroll' } });
-		scroll.appendChild(h('div', { className: 'detail-banners', attrs: { id: 'detail-banners' } }));
-		scroll.appendChild(h('div', {
+		buildHeader();
+		root.appendChild(h('div', {
 			className: 'tabs-bar',
 			attrs: { id: 'tabs-bar', role: 'tablist', 'aria-label': 'Profile sections' }
 		}));
-		scroll.appendChild(h('div', {
+		root.appendChild(h('div', { className: 'detail-banners', attrs: { id: 'detail-banners' } }));
+		root.appendChild(h('div', {
 			className: 'tab-panel',
 			attrs: { id: 'tab-panel', role: 'tabpanel' }
 		}));
-		root.appendChild(scroll);
+		root.appendChild(buildFooter());
 		renderCompanionBar();
 		renderBanners();
 		renderTabsBar();
@@ -624,7 +660,7 @@
 	function renderLoadingState() {
 		var view = h('div', { className: 'state-view' });
 		view.appendChild(h('div', { className: 'state-mark is-loading', attrs: { 'aria-hidden': 'true' } }));
-		view.appendChild(h('h2', { className: 'detail-title', text: 'Loading profiles' }));
+		view.appendChild(h('h2', { className: 'state-title', text: 'Loading profiles' }));
 		view.appendChild(h('p', { className: 'state-text', text: 'Connecting to the Mod Host…' }));
 		return view;
 	}
@@ -632,15 +668,12 @@
 	function renderErrorState() {
 		var view = h('div', { className: 'state-view' });
 		view.appendChild(h('div', { className: 'state-mark is-error', attrs: { 'aria-hidden': 'true' }, text: '!' }));
-		view.appendChild(h('h2', { className: 'detail-title', text: 'Profiles unavailable' }));
+		view.appendChild(h('h2', { className: 'state-title', text: 'Profiles unavailable' }));
 		view.appendChild(h('p', { className: 'state-text', text: state.loadError }));
 		var actions = h('div', { className: 'state-actions' });
 		var retry = h('button', { className: 'btn btn-signal', attrs: { type: 'button' }, text: 'Try again' });
 		retry.addEventListener('click', function () { bootstrap(); });
-		var back = h('button', { className: 'btn btn-secondary', attrs: { type: 'button' }, text: 'Back to Mods' });
-		back.addEventListener('click', function () { requestClose(); });
 		actions.appendChild(retry);
-		actions.appendChild(back);
 		view.appendChild(actions);
 		return view;
 	}
@@ -648,7 +681,7 @@
 	function renderEmptyState() {
 		var view = h('div', { className: 'state-view' });
 		view.appendChild(h('div', { className: 'state-mark', attrs: { 'aria-hidden': 'true' }, text: '+' }));
-		view.appendChild(h('h2', { className: 'detail-title', text: 'No profiles yet' }));
+		view.appendChild(h('h2', { className: 'state-title', text: 'No profiles yet' }));
 		view.appendChild(h('p', {
 			className: 'state-text',
 			text: 'Create a profile to shape how your companion speaks, sounds and moves. Nothing changes on the companion until you choose Apply to companion.'
@@ -665,72 +698,65 @@
 	/* ---------------- rendering: header, companion bar, banners, tabs ---------------- */
 
 	function buildHeader() {
-		var header = h('header', { className: 'detail-header' });
+		var header = $('app-header');
+		if (!header) return;
+		header.textContent = '';
 		var identity = h('div', { className: 'header-identity' });
 		var titleRow = h('div', { className: 'header-title-row' });
-		titleRow.appendChild(h('h2', { className: 'detail-title', attrs: { id: 'detail-title' } }));
-		titleRow.appendChild(h('span', {
-			className: 'save-state',
-			attrs: { id: 'dirty-indicator', 'aria-live': 'polite' },
-			hidden: true
-		}));
+		titleRow.appendChild(h('h1', { className: 'detail-title', attrs: { id: 'detail-title' } }));
+		titleRow.appendChild(h('span', { className: 'status-pill', attrs: { id: 'companion-status' }, text: 'Checking…' }));
 		identity.appendChild(titleRow);
-		identity.appendChild(h('div', { className: 'detail-subtitle', attrs: { id: 'detail-subtitle' } }));
+		identity.appendChild(h('p', { className: 'detail-subtitle', attrs: { id: 'detail-subtitle' } }));
 		header.appendChild(identity);
 
 		var actions = h('div', { className: 'header-actions' });
-		var switchLabel = h('label', { className: 'switch-field', attrs: { 'for': 'enabled-toggle' } });
-		var checkbox = h('input', {
-			className: 'switch-input',
-			attrs: { id: 'enabled-toggle', type: 'checkbox', role: 'switch' }
-		});
-		checkbox.addEventListener('change', function () {
-			if (state.busy) {
-				checkbox.checked = state.draft.enabled === true;
-				return;
-			}
-			state.draft.enabled = checkbox.checked;
-			clearFieldError('enabled');
-			updateActionStates();
-		});
-		switchLabel.appendChild(checkbox);
-		switchLabel.appendChild(h('span', { className: 'switch-track', attrs: { 'aria-hidden': 'true' } }));
-		switchLabel.appendChild(h('span', { text: 'Enabled' }));
-		actions.appendChild(switchLabel);
+		var retry = h('button', { className: 'btn btn-secondary btn-small', attrs: { id: 'companion-retry', type: 'button' }, text: 'Retry' });
+		retry.hidden = true;
+		retry.addEventListener('click', function () { refreshCompanion(); });
+		var clearBtn = h('button', { className: 'btn btn-secondary', attrs: { id: 'clear-btn', type: 'button' }, text: 'Clear active' });
+		clearBtn.addEventListener('click', function () { clearCompanion(); });
+		var applyBtn = h('button', { className: 'btn btn-signal', attrs: { id: 'apply-btn', type: 'button' }, text: 'Apply' });
+		applyBtn.addEventListener('click', function () { applyCompanion(); });
+		actions.appendChild(retry);
+		actions.appendChild(clearBtn);
+		actions.appendChild(applyBtn);
+		header.appendChild(actions);
+	}
 
-		var buttons = h('div', { className: 'button-row' });
-		var saveBtn = h('button', { className: 'btn btn-signal', attrs: { id: 'save-btn', type: 'button' }, text: 'Save' });
-		saveBtn.addEventListener('click', function () { saveProfile(); });
+	function buildFooter() {
+		var footer = h('footer', { className: 'detail-footer' });
+		footer.appendChild(h('span', {
+			className: 'footer-status',
+			attrs: { id: 'dirty-indicator', 'aria-live': 'polite' }
+		}));
+		var actions = h('div', { className: 'footer-actions' });
 		var cancelBtn = h('button', { className: 'btn btn-secondary', attrs: { id: 'cancel-btn', type: 'button' }, text: 'Cancel' });
 		cancelBtn.addEventListener('click', attemptCancel);
-		var deleteBtn = h('button', { className: 'btn btn-danger-ghost', attrs: { id: 'delete-btn', type: 'button' }, text: 'Delete' });
-		deleteBtn.addEventListener('click', requestDelete);
-		buttons.appendChild(saveBtn);
-		buttons.appendChild(cancelBtn);
-		buttons.appendChild(deleteBtn);
-		actions.appendChild(buttons);
-		header.appendChild(actions);
-		return header;
+		var saveBtn = h('button', { className: 'btn btn-signal', attrs: { id: 'save-btn', type: 'button' }, text: 'Save changes' });
+		saveBtn.addEventListener('click', function () { saveProfile(); });
+		actions.appendChild(cancelBtn);
+		actions.appendChild(saveBtn);
+		footer.appendChild(actions);
+		return footer;
 	}
 
 	function updateHeaderIdentity() {
 		var titleEl = $('detail-title');
 		if (!titleEl) return;
 		var name = typeof state.draft['display-name'] === 'string' ? state.draft['display-name'] : '';
-		var title;
-		if (state.editingMode === 'create') title = name.length > 0 ? name : 'New profile';
-		else title = name.length > 0 ? name : (state.editingId || 'Profile');
+		var nameDisplay;
+		if (state.editingMode === 'create') nameDisplay = name.length > 0 ? name : 'New profile';
+		else nameDisplay = name.length > 0 ? name : (state.editingId || 'Profile');
+		var title = 'Profile Manager · ' + nameDisplay;
 		titleEl.textContent = title;
-		var subtitle = $('detail-subtitle');
-		if (subtitle) {
-			if (state.editingMode === 'create') subtitle.textContent = 'Unsaved new profile';
-			else subtitle.textContent = 'Profile ' + (state.editingId || '');
-		}
+		titleEl.title = title;
+		var applyBtn = $('apply-btn');
+		if (applyBtn) applyBtn.textContent = 'Apply ' + nameDisplay;
 		var dirtyEl = $('dirty-indicator');
 		if (dirtyEl) {
 			var dirty = isDirty();
-			var text = '';
-			var cls = 'save-state';
+			var text;
+			var cls = 'footer-status';
 			if (state.saving) {
 				text = 'Saving…';
 				cls += ' is-saving';
@@ -745,15 +771,13 @@
 			} else if (dirty) {
 				text = 'Unsaved changes';
 				cls += ' is-dirty';
-			}
-			if (text) {
-				dirtyEl.textContent = text;
-				dirtyEl.className = cls;
-				dirtyEl.hidden = false;
 			} else {
-				dirtyEl.textContent = '';
-				dirtyEl.hidden = true;
+				text = 'No unsaved changes';
+				cls += ' is-neutral';
 			}
+			dirtyEl.textContent = text;
+			dirtyEl.className = cls;
+			dirtyEl.hidden = false;
 		}
 	}
 
@@ -780,6 +804,12 @@
 			enabled.checked = state.draft.enabled === true;
 			enabled.disabled = state.busy || state.saving;
 		}
+		var enabledState = $('enabled-state');
+		if (enabledState) {
+			var on = state.draft.enabled === true;
+			enabledState.textContent = on ? 'ON' : 'OFF';
+			enabledState.className = 'toggle-state' + (on ? ' on' : '');
+		}
 		var newBtn = $('new-btn');
 		if (newBtn) {
 			newBtn.disabled = newProfileDisabled();
@@ -792,12 +822,10 @@
 	}
 
 	function renderCompanionBar() {
-		var bar = $('companion-bar');
-		if (!bar) return;
-		bar.textContent = '';
-		var info = h('div', { className: 'companion-info' });
-		info.appendChild(h('span', { className: 'section-label', text: 'Companion projection' }));
-		var statusWrap = h('div', { className: 'companion-status' });
+		var pill = $('companion-status');
+		var note = $('detail-subtitle');
+		var retry = $('companion-retry');
+		if (!pill && !note) return;
 		var view = state.companion;
 		var status = logic.companionStatus(view, MOD_ID);
 		var pillText = 'Checking…';
@@ -842,32 +870,15 @@
 				: 'Not applied — the companion is using base behavior.';
 		}
 
-		statusWrap.appendChild(h('span', { className: 'status-pill ' + pillClass, text: pillText }));
-		statusWrap.appendChild(h('p', { className: 'companion-note', text: noteText }));
-		info.appendChild(statusWrap);
-		bar.appendChild(info);
-
-		var actions = h('div', { className: 'companion-actions' });
-		if (state.companionError) {
-			var retry = h('button', { className: 'btn btn-secondary', attrs: { type: 'button' }, text: 'Retry' });
-			retry.addEventListener('click', function () { refreshCompanion(); });
-			actions.appendChild(retry);
+		if (pill) {
+			pill.textContent = pillText;
+			pill.className = 'status-pill ' + pillClass;
 		}
-		var applyBtn = h('button', {
-			className: 'btn btn-accent-outline',
-			attrs: { id: 'apply-btn', type: 'button' },
-			text: 'Apply to companion'
-		});
-		applyBtn.addEventListener('click', function () { applyCompanion(); });
-		var clearBtn = h('button', {
-			className: 'btn btn-ghost',
-			attrs: { id: 'clear-btn', type: 'button' },
-			text: 'Clear projection'
-		});
-		clearBtn.addEventListener('click', function () { clearCompanion(); });
-		actions.appendChild(applyBtn);
-		actions.appendChild(clearBtn);
-		bar.appendChild(actions);
+		if (note) {
+			note.textContent = noteText;
+			note.title = noteText;
+		}
+		if (retry) retry.hidden = !state.companionError;
 		updateCompanionButtons();
 	}
 
@@ -966,10 +977,25 @@
 		}
 	}
 
+	function countAnimItems() {
+		var total = 0;
+		logic.ID_SET_FIELDS.forEach(function (fieldId) {
+			var items = state.draft[fieldId];
+			if (Array.isArray(items)) total += items.length;
+		});
+		return total;
+	}
+
+	function updateAnimationTabCount() {
+		var node = $('tab-animations-count');
+		if (node) node.textContent = '[' + countAnimItems() + ']';
+	}
+
 	function renderTabsBar() {
 		var bar = $('tabs-bar');
 		if (!bar) return;
 		bar.textContent = '';
+		var ordinals = ['01', '02', '03'];
 		TABS.forEach(function (tab, index) {
 			var selected = state.activeTab === tab.id;
 			var button = h('button', {
@@ -981,9 +1007,15 @@
 					'aria-selected': selected ? 'true' : 'false',
 					'aria-controls': 'tab-panel',
 					tabindex: selected ? '0' : '-1'
-				},
-				text: tab.label
+				}
 			});
+			button.appendChild(h('span', { className: 'tab-index', text: ordinals[index] }));
+			button.appendChild(document.createTextNode(' '));
+			button.appendChild(h('span', { className: 'tab-label', text: tab.label }));
+			if (tab.id === 'animations-poses') {
+				button.appendChild(document.createTextNode(' '));
+				button.appendChild(h('span', { className: 'tab-count', attrs: { id: 'tab-animations-count' }, text: '[' + countAnimItems() + ']' }));
+			}
 			button.addEventListener('click', function () { switchTab(tab.id); });
 			button.addEventListener('keydown', function (event) {
 				if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
@@ -1005,8 +1037,8 @@
 		renderTabsBar();
 		renderTabPanel();
 		updateActionStates();
-		var scroll = $('detail-scroll');
-		if (scroll) scroll.scrollTop = 0;
+		var view = document.querySelector('.tab-view');
+		if (view) view.scrollTop = 0;
 	}
 
 	function renderTabPanel() {
@@ -1036,6 +1068,7 @@
 	/* ---------------- form builders ---------------- */
 
 	function buildGeneralTab() {
+		var view = h('div', { className: 'tab-view tab-view--scroll' });
 		var stack = h('div', { className: 'form-stack' });
 
 		var nameField = h('div', { className: 'field' });
@@ -1094,18 +1127,67 @@
 		briefField.appendChild(h('p', { className: 'field-error', attrs: { id: 'error-character-brief', role: 'alert' } }));
 		stack.appendChild(briefField);
 
-		var enabledField = h('div', { className: 'field' });
-		enabledField.appendChild(h('span', { className: 'field-label', text: 'Enabled' }));
-		enabledField.appendChild(h('p', {
+		var enabledField = h('div', { className: 'enabled-field' });
+		var enabledRow = h('div', { className: 'enabled-row' });
+		var enabledInfo = h('div', { className: 'enabled-info' });
+		enabledInfo.appendChild(h('span', { className: 'field-label', text: 'Enabled' }));
+		enabledInfo.appendChild(h('p', {
 			className: 'field-help',
-			text: 'Use the Enabled switch in the profile header. It is stored with the profile; applying to the companion is always an explicit action.'
+			text: 'Stored with the profile. Applying to the companion is always an explicit action.'
 		}));
+		enabledRow.appendChild(enabledInfo);
+
+		var enabledControl = h('div', { className: 'enabled-control' });
+		enabledControl.appendChild(h('span', {
+			className: 'toggle-state',
+			attrs: { id: 'enabled-state' },
+			text: state.draft.enabled === true ? 'ON' : 'OFF'
+		}));
+		var switchLabel = h('label', { className: 'switch-field', attrs: { 'for': 'enabled-toggle' } });
+		var checkbox = h('input', {
+			className: 'switch-input',
+			attrs: { id: 'enabled-toggle', type: 'checkbox', 'aria-label': 'Enabled' }
+		});
+		checkbox.addEventListener('change', function () {
+			if (state.busy) {
+				checkbox.checked = state.draft.enabled === true;
+				return;
+			}
+			state.draft.enabled = checkbox.checked;
+			clearFieldError('enabled');
+			updateActionStates();
+		});
+		switchLabel.appendChild(checkbox);
+		switchLabel.appendChild(h('span', { className: 'switch-track', attrs: { 'aria-hidden': 'true' } }));
+		enabledControl.appendChild(switchLabel);
+		enabledRow.appendChild(enabledControl);
+		enabledField.appendChild(enabledRow);
+		enabledField.appendChild(h('p', { className: 'field-error', attrs: { id: 'error-enabled', role: 'alert' } }));
 		stack.appendChild(enabledField);
 
-		return stack;
+		var danger = h('div', { className: 'danger-zone' });
+		var dangerInfo = h('div', { className: 'danger-info' });
+		dangerInfo.appendChild(h('span', { className: 'field-label', text: 'Delete profile' }));
+		dangerInfo.appendChild(h('p', {
+			className: 'field-help',
+			text: 'Permanently removes this profile and cannot be undone.'
+		}));
+		danger.appendChild(dangerInfo);
+		var deleteBtn = h('button', {
+			className: 'btn btn-danger-outline',
+			attrs: { id: 'delete-btn', type: 'button' },
+			text: 'Delete profile'
+		});
+		deleteBtn.addEventListener('click', requestDelete);
+		danger.appendChild(deleteBtn);
+		stack.appendChild(danger);
+
+		view.appendChild(stack);
+		return view;
 	}
 
 	function buildVoiceAvatarTab() {
+		var view = h('div', { className: 'tab-view tab-view--scroll' });
 		var grid = h('div', { className: 'two-col' });
 		grid.appendChild(buildCatalogField({
 			fieldId: 'voice-id',
@@ -1131,11 +1213,12 @@
 			counterId: 'avatar-id-counter',
 			noteId: 'avatar-note'
 		}));
-		return grid;
+		view.appendChild(grid);
+		return view;
 	}
 
 	function buildCatalogField(config) {
-		var section = h('section', { className: 'selection-panel' });
+		var section = h('section', { className: 'selection-panel box-panel' });
 		section.appendChild(h('h3', { className: 'section-title', text: config.title }));
 		section.appendChild(h('p', { className: 'section-desc', text: config.description }));
 		section.appendChild(h('label', { className: 'field-label', attrs: { 'for': config.selectId }, text: config.selectLabel }));
@@ -1265,88 +1348,121 @@
 	}
 
 	function buildAnimationsTab() {
-		var layout = h('div', { className: 'anim-layout' });
-		var thinking = buildCatalogField({
-			fieldId: 'thinking-clip',
-			title: 'Thinking clip',
-			description: 'Animation played while the companion is thinking. Choose from the thinking category or type an ID.',
-			selectId: 'thinking-select',
-			selectLabel: 'From animation catalog',
-			inputId: 'field-thinking-clip',
-			inputLabel: 'Or enter a manual ID',
-			placeholder: 'Thinking clip ID',
-			counterId: 'thinking-clip-counter',
-			noteId: 'thinking-note'
+		var view = h('div', { className: 'tab-view tab-view--anim' });
+		var top = h('div', { className: 'anim-top' });
+
+		var thinking = h('div', { className: 'field anim-thinking' });
+		var thinkingHead = h('div', { className: 'field-head' });
+		thinkingHead.appendChild(h('label', {
+			className: 'field-label',
+			attrs: { 'for': 'thinking-select' },
+			text: 'Thinking animation'
+		}));
+		thinkingHead.appendChild(h('span', { className: 'field-hint', attrs: { id: 'thinking-clip-counter' } }));
+		thinking.appendChild(thinkingHead);
+		var thinkingRow = h('div', { className: 'anim-thinking-row' });
+		var thinkingSelect = h('select', {
+			className: 'select',
+			attrs: {
+				id: 'thinking-select',
+				'aria-label': 'Thinking animation',
+				'aria-describedby': 'error-thinking-clip'
+			}
 		});
-		thinking.classList.add('anim-thinking');
-		layout.appendChild(thinking);
-		layout.appendChild(buildIdSetSection(
-			'idle-set',
-			'Idle animations',
-			'Looping idle clips shown while the companion rests. Up to 4 IDs, 32 bytes each.',
-			'Filter idle animations',
-			'Add a manual idle ID'
-		));
-		layout.appendChild(buildIdSetSection(
-			'gesture-set',
-			'Gesture animations',
-			'Gesture clips used during conversation. Up to 8 IDs, 32 bytes each.',
-			'Filter gesture animations',
-			'Add a manual gesture ID'
-		));
-		layout.appendChild(buildIdSetSection(
-			'photo-poses',
-			'Photo poses',
-			'Poses available in photo mode. Up to 8 IDs, 32 bytes each.',
-			'Filter photo poses',
-			'Add a manual pose ID'
-		));
-		return layout;
+		populateCatalogSelect(thinkingSelect, 'thinking-clip', state.draft['thinking-clip']);
+		thinkingSelect.addEventListener('change', function () {
+			if (state.busy) return;
+			state.draft['thinking-clip'] = thinkingSelect.value;
+			var input = $('field-thinking-clip');
+			if (input && input.value !== thinkingSelect.value) input.value = thinkingSelect.value;
+			clearFieldError('thinking-clip');
+			updateCounters();
+			updateCatalogNote('thinking-clip');
+			updateActionStates();
+		});
+		thinkingRow.appendChild(thinkingSelect);
+		var thinkingInput = h('input', {
+			className: 'input',
+			attrs: {
+				id: 'field-thinking-clip',
+				type: 'text',
+				autocomplete: 'off',
+				spellcheck: 'false',
+				placeholder: 'Or manual ID',
+				'aria-label': 'Or enter a thinking clip ID',
+				'aria-describedby': 'error-thinking-clip'
+			}
+		});
+		thinkingInput.value = state.draft['thinking-clip'];
+		thinkingInput.addEventListener('input', function () {
+			if (state.busy) return;
+			handleDraftFieldInput('thinking-clip', thinkingInput.value);
+			refreshCatalogSelectFromValue('thinking-clip');
+			updateCatalogNote('thinking-clip');
+		});
+		thinkingRow.appendChild(thinkingInput);
+		thinking.appendChild(thinkingRow);
+		thinking.appendChild(h('p', { className: 'field-note', attrs: { id: 'thinking-note' } }));
+		thinking.appendChild(h('p', { className: 'field-error', attrs: { id: 'error-thinking-clip', role: 'alert' } }));
+		top.appendChild(thinking);
+
+		var filterField = h('div', { className: 'field anim-filter-field' });
+		filterField.appendChild(h('label', {
+			className: 'field-label',
+			attrs: { 'for': 'anim-filter' },
+			text: 'Filter animations in this tab'
+		}));
+		var filterInput = h('input', {
+			className: 'input anim-filter',
+			attrs: {
+				id: 'anim-filter',
+				type: 'search',
+				autocomplete: 'off',
+				spellcheck: 'false',
+				placeholder: 'Filter by id (e.g. wave, idle...)',
+				'aria-label': 'Filter animations in this tab'
+			}
+		});
+		filterInput.value = state.filters['idle-set'] || '';
+		filterInput.addEventListener('input', function () {
+			var value = filterInput.value;
+			logic.ID_SET_FIELDS.forEach(function (fieldId) { state.filters[fieldId] = value; });
+			logic.ID_SET_FIELDS.forEach(function (fieldId) { renderChipGrid(fieldId); });
+		});
+		filterField.appendChild(filterInput);
+		top.appendChild(filterField);
+		view.appendChild(top);
+
+		var grid = h('div', { className: 'anim-grid' });
+		grid.appendChild(buildIdSetSection('idle-set', 'Idle', 'Add idle animation...'));
+		grid.appendChild(buildIdSetSection('gesture-set', 'Gesture', 'Add gesture...'));
+		grid.appendChild(buildIdSetSection('photo-poses', 'Photo poses', 'Add pose...'));
+		view.appendChild(grid);
+		return view;
 	}
 
-	function buildIdSetSection(fieldId, title, description, filterPlaceholder, manualPlaceholder) {
-		var section = h('section', { className: 'idset-section', attrs: { 'data-field': fieldId } });
-		var head = h('div', { className: 'idset-head' });
-		var titleWrap = h('div', { className: 'idset-title-wrap' });
-		titleWrap.appendChild(h('h3', { className: 'section-title', text: title }));
-		titleWrap.appendChild(h('p', { className: 'section-desc', text: description }));
-		head.appendChild(titleWrap);
+	function buildIdSetSection(fieldId, title, addPlaceholder) {
+		var section = h('section', { className: 'idset-box', attrs: { 'data-field': fieldId } });
+		var head = h('div', { className: 'idset-box-head' });
+		head.appendChild(h('h3', { className: 'section-title', text: title }));
 		head.appendChild(h('span', { className: 'idset-count', attrs: { id: 'idset-count-' + fieldId } }));
 		section.appendChild(head);
 
 		section.appendChild(h('div', { className: 'selected-list', attrs: { id: 'selected-' + fieldId } }));
 
-		var browse = h('div', { className: 'idset-browse' });
-		var filter = h('input', {
-			className: 'input idset-filter',
-			attrs: {
-				id: 'filter-' + fieldId,
-				type: 'search',
-				autocomplete: 'off',
-				spellcheck: 'false',
-				placeholder: filterPlaceholder,
-				'aria-label': filterPlaceholder
-			}
-		});
-		filter.value = state.filters[fieldId] || '';
-		filter.addEventListener('input', function () {
-			state.filters[fieldId] = filter.value;
-			renderChipGrid(fieldId);
-		});
-		browse.appendChild(filter);
-		browse.appendChild(h('div', { className: 'chip-grid', attrs: { id: 'chips-' + fieldId } }));
-		section.appendChild(browse);
+		var foot = h('div', { className: 'idset-box-foot' });
+		foot.appendChild(h('div', { className: 'chip-grid', attrs: { id: 'chips-' + fieldId } }));
 
 		var manualRow = h('div', { className: 'manual-row' });
 		var manualInput = h('input', {
-			className: 'input',
+			className: 'input idset-input',
 			attrs: {
 				id: 'idset-input-' + fieldId,
 				type: 'text',
 				autocomplete: 'off',
 				spellcheck: 'false',
-				placeholder: manualPlaceholder,
-				'aria-label': manualPlaceholder,
+				placeholder: addPlaceholder,
+				'aria-label': addPlaceholder,
 				'aria-describedby': 'error-' + fieldId
 			}
 		});
@@ -1367,9 +1483,9 @@
 			addManualId(fieldId);
 		});
 		var addBtn = h('button', {
-			className: 'btn btn-secondary',
+			className: 'btn btn-secondary btn-small',
 			attrs: { id: 'idset-add-' + fieldId, type: 'button' },
-			text: 'Add ID'
+			text: 'Add'
 		});
 		addBtn.addEventListener('click', function () {
 			if (state.busy) return;
@@ -1377,8 +1493,9 @@
 		});
 		manualRow.appendChild(manualInput);
 		manualRow.appendChild(addBtn);
-		section.appendChild(manualRow);
-		section.appendChild(h('p', { className: 'field-error', attrs: { id: 'error-' + fieldId, role: 'alert' } }));
+		foot.appendChild(manualRow);
+		foot.appendChild(h('p', { className: 'field-error', attrs: { id: 'error-' + fieldId, role: 'alert' } }));
+		section.appendChild(foot);
 		return section;
 	}
 
@@ -1386,31 +1503,35 @@
 
 	function refreshIdSetVisuals(fieldId, options) {
 		if (state.loading || state.loadError) return;
+		updateAnimationTabCount();
 		var selectedEl = $('selected-' + fieldId);
 		if (!selectedEl) return;
 		var opts = options || {};
 		var bounds = logic.LIMITS[fieldId];
 		var items = Array.isArray(state.draft[fieldId]) ? state.draft[fieldId] : [];
+		var catalog = catalogForField(fieldId);
+		var byId = new Map();
+		catalog.forEach(function (entry) { if (!byId.has(entry.id)) byId.set(entry.id, entry); });
 		selectedEl.textContent = '';
 		if (items.length === 0) {
 			selectedEl.appendChild(h('p', { className: 'selected-empty', text: 'None selected yet.' }));
 		} else {
-			var catalog = catalogForField(fieldId);
-			var byId = new Map();
-			catalog.forEach(function (entry) { if (!byId.has(entry.id)) byId.set(entry.id, entry); });
 			items.forEach(function (item) {
 				var entry = byId.get(item);
-				var chip = h('span', {
-					className: 'chip chip-selected' + (entry ? '' : ' chip-missing'),
-					attrs: { title: entry ? item : item + ' (saved ID, not in catalog)' }
+				var row = h('div', {
+					className: 'idset-item' + (entry ? '' : ' is-missing'),
+					attrs: { title: entry ? (entry.label !== item ? entry.label + ' / ' + item : item) : item + ' (saved ID, not in catalog)' }
 				});
-				chip.appendChild(h('span', { className: 'chip-label', text: entry ? entry.label : item }));
-				if (entry && entry.label !== entry.id) {
-					chip.appendChild(h('span', { className: 'chip-id', text: entry.id }));
+				if (entry && entry.label && entry.label !== entry.id) {
+					row.appendChild(h('span', { className: 'item-label', text: entry.label }));
+					row.appendChild(h('span', { className: 'item-sep', attrs: { 'aria-hidden': 'true' }, text: '/' }));
+					row.appendChild(h('span', { className: 'item-id', text: item }));
+				} else {
+					row.appendChild(h('span', { className: 'item-label', text: entry ? entry.label : item }));
 				}
-				if (!entry) chip.appendChild(h('span', { className: 'chip-saved', text: 'saved' }));
+				if (!entry) row.appendChild(h('span', { className: 'item-saved', text: 'saved' }));
 				var removeBtn = h('button', {
-					className: 'chip-remove',
+					className: 'item-remove',
 					attrs: { type: 'button', 'aria-label': 'Remove ' + item },
 					text: '\u00D7'
 				});
@@ -1418,13 +1539,13 @@
 					if (state.busy) return;
 					removeIdSetItem(fieldId, item);
 				});
-				chip.appendChild(removeBtn);
-				selectedEl.appendChild(chip);
+				row.appendChild(removeBtn);
+				selectedEl.appendChild(row);
 			});
 		}
 		var countEl = $('idset-count-' + fieldId);
 		if (countEl) {
-			countEl.textContent = items.length + ' / ' + bounds.maxItems + ' selected';
+			countEl.textContent = items.length + ' / ' + bounds.maxItems + ' items';
 			countEl.classList.toggle('is-over', items.length > bounds.maxItems);
 		}
 		renderChipGrid(fieldId, opts.focusId);
@@ -1474,6 +1595,7 @@
 					title: entry.available === false ? label + ' (unavailable)' : label
 				}
 			});
+			chip.appendChild(h('span', { className: 'chip-indicator', attrs: { 'aria-hidden': 'true' } }));
 			chip.appendChild(h('span', { className: 'chip-label', text: label }));
 			if (entry.label && entry.label !== entry.id) {
 				chip.appendChild(h('span', { className: 'chip-id', text: entry.id }));
