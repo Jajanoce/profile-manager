@@ -187,7 +187,8 @@ Save/Edit/Select never change the applied projection; **Apply** is separate.
 
 1. In **Animations & Poses**, add catalog items or valid manual IDs to each
    `id-set` field; remove them with the chip controls. Try a quick filter in
-   each field.
+   each field. Each list accepts up to 64 items; its counter shows `N / 64
+   items` and adding a 65th item is rejected with a validation error.
 2. Type a valid manual ID in a field and click **Save** without pressing add:
    the ID is included automatically. Type an invalid ID and click **Save**:
    saving is blocked with a clear validation error and the stored record is

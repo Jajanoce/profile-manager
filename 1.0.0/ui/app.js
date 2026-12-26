@@ -503,12 +503,13 @@
 	function recordMetaText(record) {
 		var values = record && record.values && typeof record.values === 'object' ? record.values : {};
 		var voice = typeof values['voice-id'] === 'string' ? values['voice-id'].trim() : '';
-		var count = 0;
-		logic.ID_SET_FIELDS.forEach(function (fieldId) {
-			if (Array.isArray(values[fieldId])) {
-				count += values[fieldId].filter(function (item) { return typeof item === 'string'; }).length;
-			}
-		});
+		// The profile open in the editor counts its unsaved draft so its card
+		// matches tab 03; every other card counts its stored values through the
+		// same shared helper.
+		var countSource = record && state.editingMode === 'edit' && state.editingId === record.id
+			? state.draft
+			: values;
+		var count = logic.countIdSetItems(countSource);
 		var voicePart = voice.length > 0 ? voice : 'text-only';
 		return voicePart + ' \u00B7 ' + count + (count === 1 ? ' anim' : ' anims');
 	}
@@ -614,8 +615,8 @@
 		if (!header) return;
 		header.textContent = '';
 		var identity = h('div', { className: 'header-identity' });
-		identity.appendChild(h('h1', { className: 'detail-title', attrs: { id: 'detail-title' }, text: title }));
-		if (subtitle) identity.appendChild(h('p', { className: 'detail-subtitle', attrs: { id: 'detail-subtitle' }, text: subtitle }));
+		identity.appendChild(h('h1', { className: 'detail-title', attrs: { id: 'static-detail-title' }, text: title }));
+		if (subtitle) identity.appendChild(h('p', { className: 'detail-subtitle', attrs: { id: 'static-detail-subtitle' }, text: subtitle }));
 		header.appendChild(identity);
 	}
 
@@ -978,12 +979,7 @@
 	}
 
 	function countAnimItems() {
-		var total = 0;
-		logic.ID_SET_FIELDS.forEach(function (fieldId) {
-			var items = state.draft[fieldId];
-			if (Array.isArray(items)) total += items.length;
-		});
-		return total;
+		return logic.countIdSetItems(state.draft);
 	}
 
 	function updateAnimationTabCount() {
@@ -1146,7 +1142,7 @@
 		var switchLabel = h('label', { className: 'switch-field', attrs: { 'for': 'enabled-toggle' } });
 		var checkbox = h('input', {
 			className: 'switch-input',
-			attrs: { id: 'enabled-toggle', type: 'checkbox', 'aria-label': 'Enabled' }
+			attrs: { id: 'enabled-toggle', type: 'checkbox', role: 'switch', 'aria-label': 'Enabled' }
 		});
 		checkbox.addEventListener('change', function () {
 			if (state.busy) {
@@ -1623,6 +1619,7 @@
 		if (result.error) state.errors[fieldId] = result.error.message;
 		else delete state.errors[fieldId];
 		refreshIdSetVisuals(fieldId, { focusId: id });
+		renderSidebar();
 		updateActionStates();
 	}
 
@@ -1630,6 +1627,7 @@
 		state.draft[fieldId] = (state.draft[fieldId] || []).filter(function (item) { return item !== id; });
 		delete state.errors[fieldId];
 		refreshIdSetVisuals(fieldId);
+		renderSidebar();
 		updateActionStates();
 	}
 
@@ -1651,6 +1649,7 @@
 		state.pendingIds[fieldId] = '';
 		delete state.errors[fieldId];
 		refreshIdSetVisuals(fieldId, { syncInput: true });
+		renderSidebar();
 		var input = $('idset-input-' + fieldId);
 		if (input) input.focus();
 		updateActionStates();

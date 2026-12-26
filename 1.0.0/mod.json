@@ -60,7 +60,7 @@
         "id": "idle-set",
         "label": "Idle",
         "type": "id-set",
-        "maxItems": 4,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -75,7 +75,7 @@
         "id": "gesture-set",
         "label": "Gesture",
         "type": "id-set",
-        "maxItems": 8,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -83,7 +83,7 @@
         "id": "photo-poses",
         "label": "Photo poses",
         "type": "id-set",
-        "maxItems": 8,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -107,8 +107,8 @@
     "files": [
       {
         "path": "ui/app.js",
-        "sha256": "5625019261a5ac534e68307374bc903624fd89969870af5efd6edd1873d48993",
-        "bytes": 81521
+        "sha256": "70b1da71cace72fbee102d5bbaf180517bbbebe1dd08080a484bf1a5ae12c045",
+        "bytes": 81601
       },
       {
         "path": "ui/index.html",
@@ -117,8 +117,8 @@
       },
       {
         "path": "ui/logic.js",
-        "sha256": "d83c6cf459cc90295f869b7adbc4a0952fcdacac0354d50c3d74bea1a10872ae",
-        "bytes": 15500
+        "sha256": "2cd26ecd273efeebdf26f51a871de27e2eaee8c2dce6c7d3a157becb8fe3116f",
+        "bytes": 15888
       },
       {
         "path": "ui/styles.css",

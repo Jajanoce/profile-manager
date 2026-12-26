@@ -51,7 +51,7 @@ test('display-name and scalar id limits are enforced in UTF-8 bytes', () => {
 });
 
 test('id-set item rules mirror the host: characters, shape, bytes, uniqueness', () => {
-	const bounds = { maxItems: 4, maxItemLength: 32 };
+	const bounds = { maxItems: 64, maxItemLength: 32 };
 	for (const valid of ['a', 'A1', 'idle_1', 'vrma-01', 'pose.one', 'a'.repeat(32)]) {
 		assert.equal(logic.idSetItemError(valid, bounds), null, valid);
 	}
@@ -88,19 +88,60 @@ test('an invalid pending id-set ID blocks save with a clear validation error', (
 	}
 });
 
-test('maxItems overflow blocks save both for pending input and stored lists', () => {
-	const full = ['a', 'b', 'c', 'd'];
-	const pendingOverflow = logic.prepareSave({ ...logic.emptyDraft(), 'idle-set': full }, { 'idle-set': 'e' });
-	assert.equal(pendingOverflow.ok, false);
-	assert.ok(pendingOverflow.errors['idle-set']);
+test('id-set limits are 64 for idle, gesture and photo poses', () => {
+	for (const fieldId of ['idle-set', 'gesture-set', 'photo-poses']) {
+		assert.equal(logic.LIMITS[fieldId].maxItems, 64, fieldId);
+	}
+});
 
-	const listOverflow = logic.prepareSave({ ...logic.emptyDraft(), 'idle-set': [...full, 'e'] }, {});
-	assert.equal(listOverflow.ok, false);
-	assert.ok(listOverflow.errors['idle-set']);
+test('64 id-set items are accepted and the 65th is rejected for each list', () => {
+	for (const fieldId of ['idle-set', 'gesture-set', 'photo-poses']) {
+		const atLimit = Array.from({ length: 64 }, (_, i) => `${fieldId}-${i}`);
+		assert.equal(logic.prepareSave({ ...logic.emptyDraft(), [fieldId]: atLimit }, {}).ok, true, fieldId);
+		assert.deepEqual(
+			logic.prepareSave({ ...logic.emptyDraft(), [fieldId]: atLimit }, {}).values[fieldId],
+			atLimit,
+			fieldId,
+		);
 
-	const gestureFull = Array.from({ length: 8 }, (_, i) => `g${i}`);
-	assert.equal(logic.prepareSave({ ...logic.emptyDraft(), 'gesture-set': gestureFull }, { 'gesture-set': 'g8' }).ok, false);
-	assert.equal(logic.prepareSave({ ...logic.emptyDraft(), 'gesture-set': gestureFull }, {}).ok, true);
+		const pendingOverflow = logic.prepareSave(
+			{ ...logic.emptyDraft(), [fieldId]: atLimit },
+			{ [fieldId]: 'overflow' },
+		);
+		assert.equal(pendingOverflow.ok, false, fieldId);
+		assert.equal(pendingOverflow.values, null, fieldId);
+		assert.equal(pendingOverflow.errors[fieldId], 'Up to 64 IDs can be added.', fieldId);
+
+		const listOverflow = logic.prepareSave({ ...logic.emptyDraft(), [fieldId]: [...atLimit, 'overflow'] }, {});
+		assert.equal(listOverflow.ok, false, fieldId);
+		assert.equal(listOverflow.values, null, fieldId);
+		assert.equal(listOverflow.errors[fieldId], 'Up to 64 IDs can be added.', fieldId);
+
+		const toggled = logic.toggleIdSetItem(atLimit, 'overflow', logic.LIMITS[fieldId]);
+		assert.deepEqual(toggled.items, atLimit, fieldId);
+		assert.equal(toggled.error.code, 'too-many', fieldId);
+	}
+});
+
+test('countIdSetItems is the shared count for sidebar cards and tab 03', () => {
+	assert.equal(logic.countIdSetItems(null), 0);
+	assert.equal(logic.countIdSetItems({}), 0);
+	assert.equal(logic.countIdSetItems({
+		'idle-set': ['idle-1', 'idle-2'],
+		'gesture-set': ['wave'],
+		'photo-poses': ['pose-1', 'pose-2', 'pose-3'],
+	}), 6);
+	const full = {
+		'idle-set': Array.from({ length: 64 }, (_, i) => `idle-${i}`),
+		'gesture-set': Array.from({ length: 64 }, (_, i) => `gesture-${i}`),
+		'photo-poses': Array.from({ length: 64 }, (_, i) => `pose-${i}`),
+	};
+	assert.equal(logic.countIdSetItems(full), 192);
+	assert.equal(logic.countIdSetItems({
+		'idle-set': 'not-a-list',
+		'gesture-set': ['ok', 4, null],
+		'photo-poses': null,
+	}), 1);
 });
 
 test('duplicates block save and chip toggle', () => {
@@ -114,13 +155,14 @@ test('duplicates block save and chip toggle', () => {
 	assert.equal(duplicateList.ok, false);
 	assert.ok(duplicateList.errors['idle-set']);
 
-	const bounds = { maxItems: 4, maxItemLength: 32 };
+	const bounds = { maxItems: 64, maxItemLength: 32 };
 	assert.deepEqual(logic.toggleIdSetItem(['a', 'b'], 'b', bounds), { items: ['a'], error: null });
 	assert.deepEqual(logic.toggleIdSetItem(['a'], 'c', bounds), { items: ['a', 'c'], error: null });
 	const dup = logic.toggleIdSetItem(['a'], 'a', bounds);
 	assert.deepEqual(dup, { items: [], error: null });
-	const full = logic.toggleIdSetItem(['a', 'b', 'c', 'd'], 'e', bounds);
-	assert.deepEqual(full.items, ['a', 'b', 'c', 'd']);
+	const fullList = Array.from({ length: 64 }, (_, i) => `id-${i}`);
+	const full = logic.toggleIdSetItem(fullList, 'overflow', bounds);
+	assert.deepEqual(full.items, fullList);
 	assert.ok(full.error);
 });
 

@@ -31,9 +31,9 @@
 		'voice-id': { kind: 'string', maxBytes: 64 },
 		'avatar-id': { kind: 'string', maxBytes: 64 },
 		'thinking-clip': { kind: 'string', maxBytes: 64 },
-		'idle-set': { kind: 'id-set', maxItems: 4, maxItemLength: 32 },
-		'gesture-set': { kind: 'id-set', maxItems: 8, maxItemLength: 32 },
-		'photo-poses': { kind: 'id-set', maxItems: 8, maxItemLength: 32 },
+		'idle-set': { kind: 'id-set', maxItems: 64, maxItemLength: 32 },
+		'gesture-set': { kind: 'id-set', maxItems: 64, maxItemLength: 32 },
+		'photo-poses': { kind: 'id-set', maxItems: 64, maxItemLength: 32 },
 		'enabled': { kind: 'boolean' },
 	};
 	var ERROR_MESSAGES = {
@@ -300,6 +300,19 @@
 		};
 	}
 
+	function countIdSetItems(values) {
+		var source = values && typeof values === 'object' ? values : {};
+		var total = 0;
+		ID_SET_FIELDS.forEach(function (fieldId) {
+			var items = source[fieldId];
+			if (!Array.isArray(items)) return;
+			items.forEach(function (item) {
+				if (typeof item === 'string') total += 1;
+			});
+		});
+		return total;
+	}
+
 	function recordLabel(record) {
 		if (!record || typeof record !== 'object') return '';
 		var values = record.values && typeof record.values === 'object' ? record.values : {};
@@ -414,6 +427,7 @@
 		prepareSave: prepareSave,
 		mergeCatalogOptions: mergeCatalogOptions,
 		voiceCatalogOptions: voiceCatalogOptions,
+		countIdSetItems: countIdSetItems,
 		recordLabel: recordLabel,
 		recordSearchMatch: recordSearchMatch,
 		companionStatus: companionStatus,

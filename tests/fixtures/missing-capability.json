@@ -59,7 +59,7 @@
         "id": "idle-set",
         "label": "Idle",
         "type": "id-set",
-        "maxItems": 4,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -74,7 +74,7 @@
         "id": "gesture-set",
         "label": "Gesture",
         "type": "id-set",
-        "maxItems": 8,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -82,7 +82,7 @@
         "id": "photo-poses",
         "label": "Photo poses",
         "type": "id-set",
-        "maxItems": 8,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
