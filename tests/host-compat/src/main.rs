@@ -1,10 +1,18 @@
 //! Offline compatibility harness for the Profile Manager package.
-//! Compiles the REAL read-only core modules below (no copies) and runs the
-//! host's own v4 parser, candidate reader, Screen/Field rules and Companion
-//! snapshot validation against the package manifest.
+//! Compiles these six REAL read-only core modules VERBATIM (no copies):
+//! `strict_json`, `screen`, `manifest`, `import`, `trust`, `companion`.
+//! It runs the host's own v4 parser, candidate reader, Screen/Field rules and
+//! Companion snapshot serialization/validation against the package manifest.
+//!
+//! NOT compiled: core `mod_host/host.rs` (it pulls in the wider Tauri/process/
+//! record host stack). `build_companion_snapshot`/`role_value` (host.rs
+//! ~2180-2206) are MANUALLY MIRRORED below to build the all-default snapshot;
+//! a regression in those host.rs functions would NOT fail this harness. The
+//! real `companion.rs` still serializes/parses/validates the resulting snapshot.
 
 #![allow(dead_code)]
 
+// Real core modules compiled verbatim from ../../../core (read-only).
 #[path = "../../../../../../core/src-tauri/src/mod_host/strict_json.rs"] mod strict_json;
 #[path = "../../../../../../core/src-tauri/src/mod_host/screen.rs"] mod screen;
 #[path = "../../../../../../core/src-tauri/src/mod_host/manifest.rs"] mod manifest;
@@ -107,10 +115,12 @@ fn main() {
     }
     println!("  ok: empty defaults (name/personality/voice/avatar/thinking \"\", idle/gesture/poses []) are declared and accepted by real Field::accepts");
 
-    // Mirrors core host.rs build_companion_snapshot/role_value (~2180-2204):
-    // blank scalar -> unset (None), id-set array -> Some(IdSet). host.rs cannot
-    // be compiled offline without the Tauri/process/record host; the real
-    // companion.rs snapshot validator hashes the resulting roles below.
+    // MANUAL MIRROR (not compiled host.rs code) of core host.rs
+    // build_companion_snapshot/role_value (~2180-2206): blank scalar -> unset
+    // (None), id-set array -> Some(IdSet). host.rs cannot be compiled in this
+    // offline harness because it depends on the Tauri/process/record host
+    // stack; therefore a host.rs regression here is NOT detected. The real
+    // companion.rs serializer/parser/validator checks the resulting roles below.
     let mut roles: BTreeMap<CompanionRole, Option<RoleValue>> = BTreeMap::new();
     for (role, field_id) in &companion.roles {
         let raw = defaults.get(field_id)

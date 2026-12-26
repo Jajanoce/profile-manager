@@ -83,7 +83,13 @@ and validated, while a 65537-byte document is rejected with `[size] manifest is
 65537 bytes, limit 65536`. No oversized blob is committed.
 
 `tests/host-compat-check.sh` is a separate read-only contract check, not a
-fixture runner. It compiles the real core `mod_host` Rust modules through the
-offline harness in `tests/host-compat/` and validates `1.0.0/mod.json`
+fixture runner. It compiles six real core `mod_host` Rust modules verbatim
+(`strict_json`, `screen`, `manifest`, `import`, `trust`, `companion`) through
+the offline harness in `tests/host-compat/` and validates `1.0.0/mod.json`
 (hostApi, capabilities, 8 companion roles, empty defaults, companion snapshot),
-while requiring core HEAD `fc16662` and unchanged core/package bytes.
+while requiring core HEAD `fc16662` and unchanged core/package bytes. It does
+NOT compile `host.rs`: the all-default role projection from
+`build_companion_snapshot`/`role_value` is manually mirrored in
+`tests/host-compat/src/main.rs`, so a regression there would NOT fail this
+check. See the root `README.md` for that exact boundary and for `CORE_DIR` and
+offline cargo-cache environment requirements.

@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      # tests/host-compat-check.sh is not run in CI: it needs a sibling core
+      # checkout at the pinned commit and a local cargo cache.
+      - name: Validate package manifests
+        run: sh tests/package-validate.sh
