@@ -101,5 +101,58 @@
       "delete",
       "select"
     ]
+  },
+  "layout": {
+    "presentation": "dedicated",
+    "tabs": [
+      {
+        "id": "general",
+        "label": "General",
+        "sections": [
+          {
+            "id": "general",
+            "label": "General",
+            "fields": [
+              "display-name",
+              "enabled",
+              "character-brief"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "voice-avatar",
+        "label": "Voice & Avatar",
+        "sections": [
+          {
+            "id": "voice-avatar",
+            "label": "Voice & Avatar",
+            "columns": 2,
+            "fields": [
+              "voice-id",
+              "avatar-id"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "animations",
+        "label": "Animations & Poses",
+        "sections": [
+          {
+            "id": "animations",
+            "label": "Animations & Poses",
+            "fields": [
+              "thinking-clip",
+              "idle-set",
+              "gesture-set",
+              "photo-poses"
+            ],
+            "filter": true,
+            "boundedScroll": true
+          }
+        ]
+      }
+    ]
   }
 }

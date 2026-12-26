@@ -3,7 +3,7 @@
 #
 # This is not a functional test and it is not a build. It checks:
 #   1. the package bytes match SHA256SUMS (1.0.0/mod.json);
-#   2. 1.0.0/mod.json has the v4 screens + companion declaration shape;
+#   2. 1.0.0/mod.json has the v4 screens + companion + optional layout shape;
 #   3. every negative fixture in tests/fixtures/ is rejected for its documented
 #      reason (the schema fixtures through the manifest checker and the
 #      altered-hash pair through SHA-256 verification).
@@ -30,6 +30,8 @@ fail() {
 }
 
 VALIDATOR=$(cat <<'PY'
+import copy
+import glob
 import json
 import os
 import re
@@ -48,6 +50,10 @@ MAX_ACTIONS = 4
 MAX_ID_SET_ITEMS = 64
 MAX_ID_SET_ITEM_BYTES = 64
 MAX_SETTING_STRING_BYTES = 2048
+MAX_LAYOUT_TABS = 8
+MAX_LAYOUT_SECTIONS = 16
+MAX_LAYOUT_FIELDS = 32
+LAYOUT_MAX_KEYS = 1 + 2 + MAX_LAYOUT_TABS * 3 + MAX_LAYOUT_TABS * MAX_LAYOUT_SECTIONS * 8
 EXPECTED_SCHEMA = 4
 EXPECTED_KIND = "screens"
 EXPECTED_ID = "modora.profile-manager"
@@ -134,7 +140,7 @@ def no_constant(value):
 def check_tree_limits(document):
     total_keys = 0
 
-    def walk(value, depth):
+    def walk_legacy(value, depth):
         nonlocal total_keys
         if isinstance(value, dict):
             if depth >= MAX_DEPTH:
@@ -144,16 +150,50 @@ def check_tree_limits(document):
                 reject("keys", "manifest exceeds the %d-key budget" % MAX_KEYS)
             for key, child in value.items():
                 check_json_string(key, "object key")
-                walk(child, depth + 1)
+                walk_legacy(child, depth + 1)
         elif isinstance(value, list):
             if depth >= MAX_DEPTH:
                 reject("depth", "nesting exceeds %d JSON containers" % MAX_DEPTH)
             for item in value:
-                walk(item, depth + 1)
+                walk_legacy(item, depth + 1)
         elif isinstance(value, str):
             check_json_string(value, "string value")
 
-    walk(document, 0)
+    if not (isinstance(document, dict) and "layout" in document):
+        walk_legacy(document, 0)
+        return
+
+    layout_keys = 0
+
+    def walk_layout(value, depth, in_layout=False):
+        nonlocal total_keys, layout_keys
+        if isinstance(value, dict):
+            if depth >= MAX_DEPTH:
+                reject("depth", "nesting exceeds %d JSON containers" % MAX_DEPTH)
+            for key, child in value.items():
+                check_json_string(key, "object key")
+                layout_key = in_layout or (depth == 0 and key == "layout")
+                if layout_key:
+                    layout_keys += 1
+                    if layout_keys > LAYOUT_MAX_KEYS:
+                        reject(
+                            "keys",
+                            "layout exceeds the %d-key budget" % LAYOUT_MAX_KEYS,
+                        )
+                else:
+                    total_keys += 1
+                    if total_keys > MAX_KEYS:
+                        reject("keys", "manifest exceeds the %d-key budget" % MAX_KEYS)
+                walk_layout(child, depth + 1, layout_key)
+        elif isinstance(value, list):
+            if depth >= MAX_DEPTH:
+                reject("depth", "nesting exceeds %d JSON containers" % MAX_DEPTH)
+            for item in value:
+                walk_layout(item, depth + 1, in_layout)
+        elif isinstance(value, str):
+            check_json_string(value, "string value")
+
+    walk_layout(document, 0)
 
 
 def parse_manifest_bytes(raw):
@@ -549,6 +589,153 @@ def validate_companion(companion, declared):
         used[field_id] = role
 
 
+def validate_layout_identity(obj, where, ids, kind):
+    item_id = obj["id"]
+    if not isinstance(item_id, str) or not valid_identifier(item_id):
+        reject(
+            "layout-id",
+            "%s.id: expected a string matching ^[a-z][a-z0-9-]*$ of at most 32 bytes"
+            % where,
+        )
+    if item_id in ids:
+        reject("layout-id", "%s.id: duplicate %s id %r" % (where, kind, item_id))
+    ids.add(item_id)
+    label = obj["label"]
+    if not isinstance(label, str) or not valid_label(label):
+        reject(
+            "layout-label",
+            "%s.label: expected non-empty trimmed text of at most %d bytes without controls"
+            % (where, MAX_LABEL_BYTES),
+        )
+
+
+def validate_layout_section(section, where, section_ids, field_ids, declared):
+    if not isinstance(section, dict):
+        reject("layout", "%s: expected object" % where)
+    check_keys(
+        section,
+        {
+            "id",
+            "label",
+            "fields",
+            "collapsible",
+            "defaultCollapsed",
+            "columns",
+            "filter",
+            "boundedScroll",
+        },
+        {"id", "label", "fields"},
+        where,
+    )
+    validate_layout_identity(section, where, section_ids, "section")
+    for key in ("collapsible", "defaultCollapsed", "filter", "boundedScroll"):
+        if key in section and type(section[key]) is not bool:
+            reject("layout", "%s.%s: expected boolean" % (where, key))
+    if "columns" in section:
+        columns = section["columns"]
+        if not is_int(columns) or columns not in (1, 2):
+            reject("layout-columns", "%s.columns: expected 1 or 2" % where)
+    if section.get("defaultCollapsed") is True and section.get("collapsible") is not True:
+        reject(
+            "layout-collapsible",
+            "%s.defaultCollapsed: true requires collapsible: true" % where,
+        )
+    fields = section["fields"]
+    if not isinstance(fields, list):
+        reject("layout", "%s.fields: expected array" % where)
+    if not (1 <= len(fields) <= MAX_LAYOUT_FIELDS):
+        reject(
+            "layout-fields",
+            "%s.fields: expected 1..=%d fields" % (where, MAX_LAYOUT_FIELDS),
+        )
+    for field in fields:
+        if not isinstance(field, str):
+            reject("layout-field", "%s.fields: expected field id strings" % where)
+        if field not in declared:
+            reject(
+                "layout-field",
+                "%s.fields: field %r is not declared in screen.fields or settings"
+                % (where, field),
+            )
+        if field in field_ids:
+            reject(
+                "layout-field",
+                "%s.fields: field %r is referenced more than once" % (where, field),
+            )
+        field_ids.add(field)
+
+
+def validate_layout_sections(sections, where, section_ids, field_ids, declared):
+    if not isinstance(sections, list):
+        reject("layout", "%s: expected array" % where)
+    if not (1 <= len(sections) <= MAX_LAYOUT_SECTIONS):
+        reject(
+            "layout-sections",
+            "%s: expected 1..=%d sections" % (where, MAX_LAYOUT_SECTIONS),
+        )
+    for index, section in enumerate(sections):
+        validate_layout_section(
+            section,
+            "%s[%d]" % (where, index),
+            section_ids,
+            field_ids,
+            declared,
+        )
+
+
+def validate_layout(layout, declared):
+    if not isinstance(layout, dict):
+        reject("layout", "layout must be an object")
+    check_keys(layout, {"presentation", "tabs", "sections"}, set(), "layout")
+    has_presentation = "presentation" in layout
+    has_tabs = "tabs" in layout
+    has_sections = "sections" in layout
+    if not (has_presentation or has_tabs or has_sections):
+        reject("layout", "layout must declare presentation, tabs or sections")
+    if has_tabs and has_sections:
+        reject("layout", "layout.tabs and layout.sections are mutually exclusive")
+    if has_presentation:
+        presentation = layout["presentation"]
+        if not isinstance(presentation, str) or presentation not in ("inline", "dedicated"):
+            reject(
+                "layout",
+                "layout.presentation: expected 'inline' or 'dedicated'",
+            )
+    section_ids = set()
+    field_ids = set()
+    if has_tabs:
+        tabs = layout["tabs"]
+        if not isinstance(tabs, list):
+            reject("layout", "layout.tabs: expected array")
+        if not (1 <= len(tabs) <= MAX_LAYOUT_TABS):
+            reject(
+                "layout-tabs",
+                "layout.tabs: expected 1..=%d tabs" % MAX_LAYOUT_TABS,
+            )
+        tab_ids = set()
+        for index, tab in enumerate(tabs):
+            where = "layout.tabs[%d]" % index
+            if not isinstance(tab, dict):
+                reject("layout", "%s: expected object" % where)
+            check_keys(tab, {"id", "label", "sections"}, {"id", "label", "sections"}, where)
+            validate_layout_identity(tab, where, tab_ids, "tab")
+            validate_layout_sections(
+                tab["sections"],
+                where + ".sections",
+                section_ids,
+                field_ids,
+                declared,
+            )
+    elif has_sections:
+        validate_layout_sections(
+            layout["sections"],
+            "layout.sections",
+            section_ids,
+            field_ids,
+            declared,
+        )
+
+
 def validate_manifest(document):
     if not isinstance(document, dict):
         reject("schema", "manifest root must be a JSON object")
@@ -562,8 +749,9 @@ def validate_manifest(document):
         "settings",
         "companion",
         "screen",
+        "layout",
     }
-    root_required = root_allowed - {"companion"}
+    root_required = root_allowed - {"companion", "layout"}
     check_keys(document, root_allowed, root_required, "manifest")
     schema_version = document["schemaVersion"]
     if not is_int(schema_version) or schema_version != EXPECTED_SCHEMA:
@@ -628,6 +816,8 @@ def validate_manifest(document):
     if "companion" not in document:
         reject("companion", "companion object with all eight roles is required")
     validate_companion(document["companion"], declared)
+    if "layout" in document:
+        validate_layout(document["layout"], set(settings) | set(declared))
 
 
 def describe(path, error):
@@ -659,6 +849,161 @@ def run_manifest(path):
     return True
 
 
+def parse_layout_fixture(path):
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+    except OSError as error:
+        reject("io", "cannot read layout fixture: %s" % (error,))
+    try:
+        case = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=no_duplicate_keys,
+            parse_constant=no_constant,
+        )
+    except (ValueError, UnicodeError) as error:
+        reject("fixture", "not a valid layout fixture: %s" % (error,))
+    if not isinstance(case, dict):
+        reject("fixture", "layout fixture must be an object")
+    check_keys(
+        case,
+        {"expected", "layout", "settings", "generate"},
+        {"expected"},
+        "layout fixture",
+    )
+    if not isinstance(case["expected"], str):
+        reject("fixture", "layout fixture expected must be a string")
+    if ("layout" in case) == ("generate" in case):
+        reject("fixture", "layout fixture must declare exactly one of layout or generate")
+    return case
+
+
+def build_layout_case(case, base, screen_fields):
+    document = copy.deepcopy(base)
+    if "settings" in case:
+        document["settings"] = copy.deepcopy(case["settings"])
+    if "layout" in case:
+        document["layout"] = copy.deepcopy(case["layout"])
+        return document
+    generate = case["generate"]
+    if generate == "too-many-tabs":
+        document["layout"] = {
+            "presentation": "dedicated",
+            "tabs": [
+                {
+                    "id": "t%d" % index,
+                    "label": "Tab",
+                    "sections": [
+                        {
+                            "id": "s%d" % index,
+                            "label": "Section",
+                            "fields": [field],
+                        }
+                    ],
+                }
+                for index, field in enumerate(screen_fields)
+            ],
+        }
+    elif generate == "too-many-sections":
+        settings = {
+            "s%d" % index: {"type": "boolean", "default": False}
+            for index in range(8)
+        }
+        document["settings"] = settings
+        fields = screen_fields + ["s%d" % index for index in range(8)]
+        document["layout"] = {
+            "presentation": "dedicated",
+            "sections": [
+                {"id": "s%d" % index, "label": "Section", "fields": [field]}
+                for index, field in enumerate(fields)
+            ],
+        }
+    elif generate == "too-many-fields":
+        settings = {
+            "s%d" % index: {"type": "boolean", "default": False}
+            for index in range(24)
+        }
+        document["settings"] = settings
+        fields = screen_fields + ["s%d" % index for index in range(24)]
+        document["layout"] = {
+            "presentation": "dedicated",
+            "sections": [{"id": "main", "label": "Main", "fields": fields}],
+        }
+    elif generate == "too-many-keys":
+        tabs = []
+        for tab_index in range(8):
+            sections = []
+            for section_index in range(16):
+                section = {
+                    "id": "s%d-%d" % (tab_index, section_index),
+                    "label": "Section",
+                    "collapsible": True,
+                    "defaultCollapsed": False,
+                    "columns": 1,
+                    "fields": ["display-name"],
+                    "filter": False,
+                    "boundedScroll": False,
+                }
+                if tab_index == 0 and section_index == 0:
+                    section["extra"] = True
+                sections.append(section)
+            tabs.append(
+                {
+                    "id": "t%d" % tab_index,
+                    "label": "Tab",
+                    "sections": sections,
+                }
+            )
+        document["layout"] = {"presentation": "dedicated", "tabs": tabs}
+    else:
+        reject("fixture", "unknown generated layout case %r" % (generate,))
+    return document
+
+
+def run_layout_fixtures():
+    with open(os.path.join("1.0.0", "mod.json"), "rb") as handle:
+        base = parse_manifest_bytes(handle.read())
+    base.pop("layout", None)
+    screen_fields = [field["id"] for field in base["screen"]["fields"]]
+    paths = sorted(glob.glob(os.path.join("tests", "fixtures", "layout-*.json")))
+    failures = 0
+    for path in paths:
+        try:
+            case = parse_layout_fixture(path)
+        except Reject as error:
+            print(
+                "  FAIL: %s is not a valid layout fixture: %s"
+                % (path, error.message)
+            )
+            failures += 1
+            continue
+        try:
+            document = build_layout_case(case, base, screen_fields)
+            check_tree_limits(document)
+            validate_manifest(document)
+        except Reject as error:
+            if error.code == case["expected"]:
+                print("  rejected %s -> %s" % (path, describe(path, error)))
+            else:
+                print(
+                    "  FAIL: %s rejected with [%s] instead of intended [%s]: %s"
+                    % (path, error.code, case["expected"], error.message)
+                )
+                failures += 1
+        else:
+            print(
+                "  FAIL: %s was accepted; intended rejection [%s]"
+                % (path, case["expected"])
+            )
+            failures += 1
+    if failures:
+        return False
+    print(
+        "  ok: %d layout fixtures rejected for their intended reasons" % len(paths)
+    )
+    return True
+
+
 def run_fixtures():
     failures = 0
     for name, expected_code in FIXTURES:
@@ -687,7 +1032,7 @@ def run_fixtures():
         "  ok: %d negative fixtures rejected for their intended reasons"
         % len(FIXTURES)
     )
-    return True
+    return run_layout_fixtures()
 
 
 def run_size_limit():

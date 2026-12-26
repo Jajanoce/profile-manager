@@ -1,7 +1,24 @@
 # Profile Manager mod package
 
-Declarative v4 `screens` + `companion` package for Profile Manager 1.0.0
-(`1.0.0/mod.json`, checksummed by `SHA256SUMS`).
+Declarative v4 `screens` + `companion` + optional `layout` package for Profile
+Manager 1.0.0 (`1.0.0/mod.json`, checksummed by `SHA256SUMS`).
+
+## Declarative layout
+
+`1.0.0/mod.json` declares `layout.presentation: "dedicated"` with three tabs:
+
+- `general` ("General"): `display-name`, `enabled`, `character-brief`.
+- `voice-avatar` ("Voice & Avatar"): `voice-id`, `avatar-id` in a two-column
+  section (`columns: 2`).
+- `animations` ("Animations & Poses"): `thinking-clip`, `idle-set`,
+  `gesture-set`, `photo-poses` in a section with `filter: true` and
+  `boundedScroll: true`.
+
+Every tab places its fields inside `sections`; all nine screen fields are
+referenced exactly once, and the layout references only `screen.fields` ids (not
+companion roles). The layout requires a Mod Host with declarative layout support
+(the `feat/mod-host-declarative-layout` contract); the pinned `core@fc16662`
+predates `layout` and rejects it with `E_SCHEMA`.
 
 ## Validation
 
@@ -10,8 +27,9 @@ sh tests/package-validate.sh
 sh tests/host-compat-check.sh
 ```
 
-- `tests/package-validate.sh` checks package integrity, the v4 manifest shape,
-  the negative fixtures, the exact 64 KiB parser boundary (generated in memory:
+- `tests/package-validate.sh` checks package integrity, the v4 manifest shape
+  including the optional `layout` contract, the negative fixtures (including
+  the layout fixtures), the exact 64 KiB parser boundary (generated in memory:
   65536 bytes accepted, 65537 rejected as `[size]`) and a tampered checksum.
 - `tests/host-compat-check.sh` runs mode `cargo-harness`: it compiles the six
   real read-only core modules at commit `fc16662` verbatim (`strict_json`,
@@ -32,7 +50,10 @@ sh tests/host-compat-check.sh
   core-path parser and the core path drift helper, and requires the `#[path]`
   prefix in `tests/host-compat/src/main.rs` to resolve to the same canonical
   core path as the script. `CORE_DIR` defaults to `../../../core` and must
-  resolve to the same canonical core checkout.
+  resolve to the same canonical core checkout. Because the script requires core
+  HEAD `fc16662`, a newer `core/develop` stops at the pin check with
+  `ENVIRONMENT FAIL` before schema validation; that pinned core also predates
+  `layout` and rejects the current package with `E_SCHEMA`.
   Only these prerequisite/state failures print `ENVIRONMENT FAIL:` (exit
   non-zero, not a manifest or contract failure): missing or unresolvable core
   directory (`CORE_DIR` or the harness-relative `../../../core`); `CORE_DIR`
@@ -48,17 +69,17 @@ sh tests/host-compat-check.sh
   profile, and the core UI/turn-projection runtime (including blank-voice
   text-only/no-warning behavior), are not executed here.
 
-## Known limitation (core@fc16662)
+## Compatibility notes
 
-The Rust backend (`core/src-tauri/src/mod_host/screen.rs`) supports `id-set`
-fields, but the core@fc16662 frontend has no `id-set` control:
-`ModSettingsForm.svelte` only renders mod `settings`
-(boolean/integer/string/enum), and `ScreenRecordForm.svelte` renders screen
-record fields only for boolean, integer, string, enum and text. In this package
-`idle-set`, `gesture-set` and `photo-poses` are `id-set` fields: the desktop UI
-shows their labels without inputs, Save omits them (stored unset/`null`), and
-entering ids or explicit `[]` from the UI is not possible at fc16662. See
-[docs/INSTALL-AND-MANUAL-TEST.md](docs/INSTALL-AND-MANUAL-TEST.md).
+- **Declarative layout:** the `layout` block requires a Mod Host with the
+  declarative layout contract (`feat/mod-host-declarative-layout`). The pinned
+  `core@fc16662` does not know `layout` and rejects the package with `E_SCHEMA`.
+- **`id-set` UI:** the historical `core@fc16662` frontend had no `id-set`
+  control, but later Mod Host commits (`e5079d2`, `8b03172`, `22d7a4b`) added
+  the accessible id-set chip control. Current `core/develop` builds can edit,
+  save and clear `idle-set`, `gesture-set` and `photo-poses`; the old
+  label-only limitation no longer applies. See
+  [docs/INSTALL-AND-MANUAL-TEST.md](docs/INSTALL-AND-MANUAL-TEST.md).
 
 ## License
 

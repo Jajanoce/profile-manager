@@ -6,9 +6,12 @@ them replaces the real package at `1.0.0/mod.json`.
 
 Each JSON manifest fixture is a copy of the valid v4 declaration with one
 deliberate violation (or, for the parser-limit fixtures, a minimal document over
-one limit). The validator must reject every one of them with the reason listed
-below. The altered-hash case pairs a valid manifest with a tampered checksum
-file instead of modifying the real package.
+one limit). The layout fixtures are compact descriptors: each carries only
+`expected` plus either a `layout` value or a `generate` case name. The validator
+builds the full manifest from `1.0.0/mod.json` without `layout`, injects the
+layout, and generates boundary payloads in memory. The validator must reject
+every fixture with the reason listed below. The altered-hash case pairs a valid
+manifest with a tampered checksum file instead of modifying the real package.
 
 **Their expected outcomes require the Mod Host and have NOT been validated
 here.** Nothing in this repository can install, approve, activate or apply a
@@ -67,6 +70,29 @@ profile, so these fixtures only exercise the structural validator.
 - Case: a JSON string value of 2049 ASCII bytes (limit is 2048 decoded bytes).
 - Expected rejection: `[string-size] string value exceeds 2048 decoded bytes`.
 
+## Layout fixtures
+
+| Fixture | Case | Expected rejection |
+|---|---|---|
+| `layout-empty.json` | `layout` is `{}` | `[layout] layout must declare presentation, tabs or sections` |
+| `layout-null.json` | `layout` is `null` | `[layout] layout must be an object` |
+| `layout-tabs-and-sections.json` | `tabs` and `sections` are both present | `[layout] layout.tabs and layout.sections are mutually exclusive` |
+| `layout-unknown-key.json` | `layout` has an unknown key (`extra`) | `[schema] layout has unknown keys: extra` |
+| `layout-undeclared-field.json` | a section references `name` (a companion role, not a screen field) | `[layout-field] ... field 'name' is not declared in screen.fields or settings` |
+| `layout-duplicate-field.json` | `display-name` is referenced in two sections | `[layout-field] ... field 'display-name' is referenced more than once` |
+| `layout-duplicate-section-id.json` | two tabs use the same section id | `[layout-id] ... duplicate section id 'general'` |
+| `layout-duplicate-tab-id.json` | two tabs use the same tab id | `[layout-id] ... duplicate tab id 'general'` |
+| `layout-bad-id.json` | tab id `Animations` starts uppercase | `[layout-id] ... expected a string matching ^[a-z][a-z0-9-]*$ of at most 32 bytes` |
+| `layout-bad-section-id.json` | section id `a_b` contains an underscore | `[layout-id] ... expected a string matching ^[a-z][a-z0-9-]*$ of at most 32 bytes` |
+| `layout-bad-label.json` | section label ` General` has leading whitespace | `[layout-label] ... expected non-empty trimmed text of at most 80 bytes without controls` |
+| `layout-default-collapsed.json` | `defaultCollapsed: true` without `collapsible: true` | `[layout-collapsible] ... defaultCollapsed: true requires collapsible: true` |
+| `layout-columns.json` | `columns` is `3` | `[layout-columns] ... columns: expected 1 or 2` |
+| `layout-explicit-null.json` | optional `filter` is `null` | `[layout] ... filter: expected boolean` |
+| `layout-too-many-tabs.json` | generated: 9 tabs (limit is 8) | `[layout-tabs] layout.tabs: expected 1..=8 tabs` |
+| `layout-too-many-sections.json` | generated: 17 sections (limit is 16) | `[layout-sections] layout.sections: expected 1..=16 sections` |
+| `layout-too-many-fields.json` | generated: 33 fields in one section (limit is 32) | `[layout-fields] ... fields: expected 1..=32 fields` |
+| `layout-too-many-keys.json` | generated: 1052 keys inside `layout` (limit is 1051) | `[keys] layout exceeds the 1051-key budget` |
+
 ## `altered-hash.json` and `altered-hash.sums`
 
 - Case: `altered-hash.json` is a valid v4 manifest fixture; `altered-hash.sums`
@@ -87,9 +113,11 @@ fixture runner. It compiles six real core `mod_host` Rust modules verbatim
 (`strict_json`, `screen`, `manifest`, `import`, `trust`, `companion`) through
 the offline harness in `tests/host-compat/` and validates `1.0.0/mod.json`
 (hostApi, capabilities, 8 companion roles, empty defaults, companion snapshot),
-while requiring core HEAD `fc16662` and unchanged core/package bytes. It does
-NOT compile `host.rs`: the all-default role projection from
-`build_companion_snapshot`/`role_value` is manually mirrored in
-`tests/host-compat/src/main.rs`, so a regression there would NOT fail this
-check. See the root `README.md` for that exact boundary and for `CORE_DIR` and
-offline cargo-cache environment requirements.
+while requiring core HEAD `fc16662` and unchanged core/package bytes. That
+pinned core predates the optional `layout` key, so it rejects the current
+package with `E_SCHEMA`; the layout contract is validated against a Mod Host
+with declarative layout support. The check does NOT compile `host.rs`: the
+all-default role projection from `build_companion_snapshot`/`role_value` is
+manually mirrored in `tests/host-compat/src/main.rs`, so a regression there
+would NOT fail this check. See the root `README.md` for that exact boundary and
+for `CORE_DIR` and offline cargo-cache environment requirements.

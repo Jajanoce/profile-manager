@@ -1,0 +1,1 @@
+{"expected":"layout-id","layout":{"tabs":[{"id":"same","label":"One","sections":[{"id":"a","label":"A","fields":["display-name"]}]},{"id":"same","label":"Two","sections":[{"id":"b","label":"B","fields":["enabled"]}]}]}}

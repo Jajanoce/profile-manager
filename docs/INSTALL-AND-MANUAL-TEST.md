@@ -1,21 +1,33 @@
 # Install and manual test guide — Profile Manager
 
 Documentation based on `investigaciones/003-profile-manager-y-extension-de-mod-host.md`
-and read-only inspection of `core/develop` at `fc16662` (`core@fc16662`). **No
-desktop UI step here was executed by this repository**: `tests/package-validate.sh`
-is structural and `tests/host-compat-check.sh` is an offline contract harness;
-neither installs, approves, activates or applies a profile. Every "Expected"
-line states code/design behavior, not an observed result.
+and read-only inspection of `core/develop` at `fc16662` (`core@fc16662`). The
+declarative `layout` contract is based on the read-only
+`feat/mod-host-declarative-layout` worktree (HEAD `9f3c300`). The historical
+`core@fc16662` frontend lacked the `id-set` control; later Mod Host commits
+(`e5079d2`, `8b03172`, `22d7a4b`) added it, so the old label-only limitation no
+longer applies to current `core/develop` builds. **No desktop UI step here was
+executed by this repository**: `tests/package-validate.sh` is structural and
+`tests/host-compat-check.sh` is an offline contract harness; neither installs,
+approves, activates or applies a profile. Every "Expected" line states
+code/design behavior, not an observed result.
 
 Package `1.0.0/mod.json`: v4 `screens`, id `modora.profile-manager`, version
 `1.0.0`, host API `1.0.0..1.0.0`, capabilities `ui.screens` and
-`companion.profile`. Keep it byte-identical; its SHA-256 is
-`527a327981cf45768e52df10c104c3915baf6331fa09c7c7b5edfc1b775e1c8a`, the value
+`companion.profile`, and optional declarative `layout` (`presentation:
+dedicated`, 3 tabs). Keep it byte-identical; its SHA-256 is
+`50c641ef7bd734157698974122c4fd182f20862272c977f81617066cc1c6e33b`, the value
 in `SHA256SUMS`.
 
 ## 1. Prerequisites
 
-- Desktop Modora build with `core/develop` >= `fc16662` (v4 screens + companion).
+- Desktop Modora build with `core/develop` >= `fc16662` (v4 screens + companion)
+  and declarative layout support (`feat/mod-host-declarative-layout` contract)
+  to render the 3-tab layout. `core@fc16662` predates `layout` and rejects the
+  package with `E_SCHEMA`.
+- The historical `core@fc16662` frontend had no `id-set` control; current
+  `core/develop` builds include the id-set chip control (`e5079d2`, `8b03172`,
+  `22d7a4b`).
 - Isolated Modora profile; `1.0.0/mod.json` unmodified (reformatting changes the
   digest).
 - **Settings → Developer** (heading **Developer Tools**), section **MODS**:
@@ -40,7 +52,7 @@ in `SHA256SUMS`.
 3. **Inspect package** preview must show `modora.profile-manager`, **Version**
    `1.0.0`, **Capabilities** `ui.screens, companion.profile`, **Exclusive
    capability** `No`, and **Integrity of the exact bytes you approved** with
-   digest `527a3279…1b775e1c8a`. Inspecting changes no state.
+   digest `50c641ef…6cc1c6e33b`. Inspecting changes no state.
 4. **Approve and install**. Expected card: `v1.0.0`, kind `screens`, **Inactive**,
    **Source** `local-import`, **Approval** `local`, same digest. Installing
    without approval gives `E_TRUST` (*"Approve this exact package before
@@ -51,6 +63,15 @@ in `SHA256SUMS`.
    not create or apply a profile.
 
 ## 3. Profiles screen, drafts and explicit apply
+
+With declarative layout support, the screen is presented as three tabs:
+**General** (`display-name`, `enabled`, `character-brief`), **Voice & Avatar**
+(`voice-id`, `avatar-id` in a two-column section), and **Animations & Poses**
+(`thinking-clip`, `idle-set`, `gesture-set`, `photo-poses` in a section with
+filter and bounded scroll). Each tab places its fields inside `sections`; all
+nine screen fields are referenced once, and the layout references only
+`screen.fields` ids, not companion roles. A Mod Host without layout support
+(such as `core@fc16662`) rejects the package with `E_SCHEMA`.
 
 Open **Screen**: screen title **Profiles**, empty list `No records yet.`. Row
 label is `display-name` or the record id (`r1`, …) when empty. Fields (id /
@@ -76,23 +97,26 @@ text fields show `{used} / {max} bytes`.
   handling of that field id (not found in fc16662) and it does not gate Apply or
   activation.
 
-**Not implemented / not found in fc16662:** `idle-set`, `gesture-set` and
-`photo-poses` are `id-set` fields, and the Rust backend (`screen.rs`) supports
-`id-set`, but the core@fc16662 frontend renders no `id-set` control:
-`ScreenRecordForm.svelte` implements boolean, integer, string, enum and text
-only, and `ModSettingsForm.svelte` renders only mod `settings`
-(boolean/integer/string/enum). **Idle**, **Gesture** and **Photo poses** show
-labels without inputs; Save omits them, so the snapshot stores them unset
-(`null`). Host/resolver accept `[]` and id arrays (`[]`/unset contribute no
-animation or pose, no warning), but entering ids or explicit `[]` in the desktop
-UI is not available at fc16662.
+**Historical note (core@fc16662):** `idle-set`, `gesture-set` and
+`photo-poses` are `id-set` fields. The Rust backend (`screen.rs`) supported
+`id-set`, but the core@fc16662 frontend rendered no `id-set` control:
+`ScreenRecordForm.svelte` implemented boolean, integer, string, enum and text
+only, and `ModSettingsForm.svelte` rendered only mod `settings`
+(boolean/integer/string/enum). **Idle**, **Gesture** and **Photo poses** showed
+labels without inputs; Save omitted them, so the snapshot stored them unset
+(`null`). Later Mod Host commits (`e5079d2`, `8b03172`, `22d7a4b`) added the
+accessible id-set chip control, so current `core/develop` builds can edit, save
+and clear these fields; the old label-only limitation no longer applies.
+Host/resolver accept `[]` and id arrays (`[]`/unset contribute no animation or
+pose, no warning).
 
 ## 4. Manual edge-case tests
 
 ### 4.1 Draft create, edit, cancel
 1. **New**: Name/Personality/Voice/Avatar/Thinking empty, Enabled unchecked,
    byte hints `0 / 48 bytes`, `0 / 4096 bytes`, …; Idle/Gesture/Photo poses
-   label-only (gap above). **Cancel**: no record appears. **New**, fill Name
+   empty (current builds expose the id-set chip control; core@fc16662 showed
+   labels only). **Cancel**: no record appears. **New**, fill Name
    `Aki`, Personality `Calm and concise`, tick Enabled, **Save**: row `Aki`
    appears (empty Name shows `r1`), **Not applied**.
 2. **Edit** `Aki` → Name `Aki Two`, clear Personality, **Save**: row `Aki Two`;
@@ -123,8 +147,9 @@ UI is not available at fc16662.
    **"Some profile animations are unavailable and were skipped."** or **"Some
    profile poses are unavailable and were skipped."** Idle excludes one-shot
    emotes; Gesture uses only LLM-enabled non-idle clips; empty/unset contributes
-   nothing, no warning. Due to the id-set UI gap, `idle-set`/`gesture-set`/
-   `photo-poses` can only be tested unset through the desktop UI.
+   nothing, no warning. In builds with the id-set chip control, set or clear
+   `idle-set`/`gesture-set`/`photo-poses` through the desktop UI; at
+   core@fc16662 they could only be tested unset.
 
 ### 4.4 Blank voice vs missing voice (`voice-id`)
 1. Leave Voice empty, Save/Select/Apply (TTS enabled/configured), send a
@@ -137,11 +162,11 @@ UI is not available at fc16662.
 ### 4.5 Empty animation sets `[]` (`idle-set`, `gesture-set`, `photo-poses`)
 Expected host/resolver: `[]` is an explicit empty set handled like unset — no
 profile idle/gesture/poses, no warning; photo mode stays available with no
-profile poses (pose catalog replaced). **UI limitation:** core@fc16662 cannot
-enter or clear `id-set` values, so UI saves omit them (unset `null`). The `[]`
-path exists in the host/resolver but cannot be driven from the desktop UI at
-fc16662 (not implemented / not found in fc16662); only core host tests cover
-it, not executed here.
+profile poses (pose catalog replaced). **Historical UI limitation
+(core@fc16662):** core@fc16662 could not enter or clear `id-set` values, so UI
+saves omitted them (unset `null`). Later builds with the id-set chip control
+can enter and clear them, so the `[]` path is drivable from the desktop UI; the
+host/resolver behavior above is unchanged.
 
 ### 4.6 Change with a turn in progress (turn boundary)
 1. Apply profile A, send a message, wait until the reply streams.
@@ -195,9 +220,10 @@ it, not executed here.
 
 ## Sources (core@fc16662, read-only)
 
-- `mods/profile-manager/main/1.0.0/mod.json:1-105` (id, version, fields, labels, defaults, 8 `companion` mappings, `id-set` declarations); digest matches `mods/profile-manager/main/SHA256SUMS:1`.
+- `mods/profile-manager/main/1.0.0/mod.json:1-158` (id, version, fields, labels, defaults, 8 `companion` mappings, `id-set` declarations, 3-tab `layout`); digest matches `mods/profile-manager/main/SHA256SUMS:1`.
+- `tasks/mod-host-declarative-layout/src-tauri/src/mod_host/layout.rs`; `manifest.rs` (layout validation); `src/lib/services/mod-host/types.ts`; `src/lib/services/mod-host/layout.ts` — declarative layout contract (read-only worktree at `9f3c300`).
 - `core/src/routes/app/settings/mods/+page.svelte:46,253-277,279-315,332-375,381-401`; `core/src/routes/app/settings/developer/+page.svelte:268-278`; `core/src/routes/app/settings/+layout.svelte:25-26`; `core/src/lib/stores/mods-developer-mode.svelte.ts:3-25`; `core/src/lib/db/storage-inventory.ts:14` — gates, labels, activation, nav, storage key.
-- `core/src/lib/components/mod-host/ImportDialog.svelte:43-77`; `core/src/lib/components/mod-host/ScreenPanel.svelte:224-289`; `core/src/lib/components/mod-host/ScreenRecordForm.svelte:56-111`; `core/src/lib/components/mod-host/ModSettingsForm.svelte:46-63` — import/preview, screen actions/labels, field types (no `id-set` in either form; `ModSettingsForm` renders `settings` only), byte hint.
+- `core/src/lib/components/mod-host/ImportDialog.svelte:43-77`; `core/src/lib/components/mod-host/ScreenPanel.svelte:224-289`; `core/src/lib/components/mod-host/ScreenRecordForm.svelte:56-111`; `core/src/lib/components/mod-host/ModSettingsForm.svelte:46-63` — import/preview, screen actions/labels, field types at core@fc16662 (no `id-set` in either form; `ModSettingsForm` renders `settings` only), byte hint. Later commits `e5079d2`, `8b03172`, `22d7a4b` add the id-set chip control.
 - `core/src/lib/components/mod-host/CompanionProjectionControls.svelte:25-28,89-122`; `core/messages/en.json:10-24,71-104` — projection UI/statuses/takeover/warnings and exact English texts.
 - `core/src/lib/services/mod-host/screens.ts:28-31,50-51,96-111,172-192`; `core/src-tauri/src/mod_host/records.rs:207-275`; `core/src-tauri/src/mod_host/screen.rs:131-147,354-377` — row fallback, cleared-field omission, optional id-set, warning mapping, CRUD, draft defaults, id-set bounds.
 - `core/src-tauri/src/mod_host/host.rs:48,556-591,704-755,1082-1225,1234-1285,1326-1395,1455-1469,1828-1900,2180-2206` — safe mode, boundary commit, apply/clear, restore warnings, activation/deactivation, snapshot roles.
