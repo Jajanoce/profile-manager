@@ -24,6 +24,9 @@ in `SHA256SUMS`.
 - Desktop Modora build targeting the layout-support core
   (`feat/mod-host-declarative-layout` at `9f3c300`) to render the 3-tab layout.
   Historical `core@fc16662` predates `layout` and rejects the package with `E_SCHEMA`.
+  Recovery: if importing `1.0.0` on an older pre-layout host fails with
+  `E_SCHEMA`, update the Modora host to a layout-capable build first, then
+  import the package again. Do not retry the same import on the old host.
 - The historical `core@fc16662` frontend had no `id-set` control; current
   `core/develop` builds include the id-set chip control (`e5079d2`, `8b03172`,
   `22d7a4b`).
@@ -217,7 +220,9 @@ host/resolver behavior above is unchanged.
    `<app-data>/mods/v1/packages/modora.profile-manager/1.0.0/mod.json` instead
    marks the mod **Disabled** with the bytes-changed message.)
 
-## Sources (core@fc16662, read-only)
+## Sources (read-only)
+
+The first entry is this repository's `1.0.0` package, which includes the declarative `layout`. The second entry is the layout worktree `feat/mod-host-declarative-layout` at `9f3c300`. The remaining entries are historical `core@fc16662` sources.
 
 - `mods/profile-manager/main/1.0.0/mod.json:1-158` (id, version, fields, labels, defaults, 8 `companion` mappings, `id-set` declarations, 3-tab `layout`); digest matches `mods/profile-manager/main/SHA256SUMS:1`.
 - `tasks/mod-host-declarative-layout/src-tauri/src/mod_host/layout.rs`; `manifest.rs` (layout validation); `src/lib/services/mod-host/types.ts`; `src/lib/services/mod-host/layout.ts` — declarative layout contract (read-only worktree at `9f3c300`).
