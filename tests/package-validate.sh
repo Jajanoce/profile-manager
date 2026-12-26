@@ -156,12 +156,7 @@ def check_tree_limits(document):
     walk(document, 0)
 
 
-def parse_manifest(path):
-    try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
-    except OSError as error:
-        reject("io", "cannot read manifest: %s" % (error,))
+def parse_manifest_bytes(raw):
     if len(raw) > MAX_BYTES:
         reject("size", "manifest is %d bytes, limit %d" % (len(raw), MAX_BYTES))
     try:
@@ -178,6 +173,15 @@ def parse_manifest(path):
         reject("json", "not a single valid JSON document: %s" % (error,))
     check_tree_limits(document)
     return document
+
+
+def parse_manifest(path):
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+    except OSError as error:
+        reject("io", "cannot read manifest: %s" % (error,))
+    return parse_manifest_bytes(raw)
 
 
 def parse_semver(value, where, code="schema"):
@@ -686,12 +690,59 @@ def run_fixtures():
     return True
 
 
+def run_size_limit():
+    with open(os.path.join("1.0.0", "mod.json"), "rb") as handle:
+        base = handle.read()
+    if len(base) > MAX_BYTES:
+        print("  FAIL: 1.0.0/mod.json is already over the %d-byte limit" % MAX_BYTES)
+        return False
+    boundary = base + b" " * (MAX_BYTES - len(base))
+    oversized = boundary + b" "
+    try:
+        document = parse_manifest_bytes(boundary)
+        validate_manifest(document)
+    except Reject as error:
+        print(
+            "  FAIL: %d-byte manifest rejected with [%s]: %s"
+            % (len(boundary), error.code, error.message)
+        )
+        return False
+    print(
+        "  ok: %d-byte manifest (exact 64 KiB boundary) matches the v4 contract"
+        % len(boundary)
+    )
+    try:
+        parse_manifest_bytes(oversized)
+    except Reject as error:
+        expected = "manifest is %d bytes, limit %d" % (len(oversized), MAX_BYTES)
+        if error.code != "size" or error.message != expected:
+            print(
+                "  FAIL: %d-byte manifest rejected with [%s] %s; intended [size] %s"
+                % (len(oversized), error.code, error.message, expected)
+            )
+            return False
+        print(
+            "  ok: %d-byte manifest rejected with [%s] %s"
+            % (len(oversized), error.code, error.message)
+        )
+        return True
+    print(
+        "  FAIL: %d-byte manifest was accepted; intended rejection [size]"
+        % len(oversized)
+    )
+    return False
+
+
 def main(argv):
     if len(argv) == 3 and argv[1] == "--manifest":
         return 0 if run_manifest(argv[2]) else 1
     if len(argv) == 2 and argv[1] == "--fixtures":
         return 0 if run_fixtures() else 1
-    sys.stderr.write("FAIL: usage: package-validate [--manifest PATH | --fixtures]\n")
+    if len(argv) == 2 and argv[1] == "--size-limit":
+        return 0 if run_size_limit() else 1
+    sys.stderr.write(
+        "FAIL: usage: package-validate [--manifest PATH | --fixtures | --size-limit]\n"
+    )
     return 2
 
 
@@ -720,6 +771,11 @@ if ! python3 -c "$VALIDATOR" --fixtures; then
     fail "one or more negative fixtures were not rejected for the intended reason"
 fi
 
+printf '== manifest parser: 64 KiB limit boundary ==\n'
+if ! python3 -c "$VALIDATOR" --size-limit; then
+    fail "the 64 KiB manifest size limit is not enforced exactly"
+fi
+
 printf '== negative fixture: altered hash ==\n'
 if out=$(LC_ALL=C sha256sum -c tests/fixtures/altered-hash.sums 2>&1); then
     fail "tests/fixtures/altered-hash.json was accepted against tampered sums"
@@ -735,4 +791,4 @@ case "$out" in
         ;;
 esac
 
-printf 'OK: package bytes, v4 manifest shape and all negative fixtures are consistent\n'
+printf 'OK: package bytes, v4 manifest shape, 64 KiB limit and all negative fixtures are consistent\n'

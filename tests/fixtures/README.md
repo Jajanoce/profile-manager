@@ -74,3 +74,16 @@ profile, so these fixtures only exercise the structural validator.
 - Expected rejection: `sha256sum -c tests/fixtures/altered-hash.sums` fails with
   `altered-hash.json: FAILED` (printed by the validator as `[integrity]`).
 - Neither file is part of the package `SHA256SUMS`.
+
+## Dynamic limit coverage (no large fixture file)
+
+`tests/package-validate.sh` also builds the 64 KiB boundary in memory from
+`1.0.0/mod.json`: a 65536-byte document padded with JSON whitespace is accepted
+and validated, while a 65537-byte document is rejected with `[size] manifest is
+65537 bytes, limit 65536`. No oversized blob is committed.
+
+`tests/host-compat-check.sh` is a separate read-only contract check, not a
+fixture runner. It compiles the real core `mod_host` Rust modules through the
+offline harness in `tests/host-compat/` and validates `1.0.0/mod.json`
+(hostApi, capabilities, 8 companion roles, empty defaults, companion snapshot),
+while requiring core HEAD `fc16662` and unchanged core/package bytes.

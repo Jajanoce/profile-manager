@@ -1,5 +1,7 @@
 # Local tooling
 .atl/
+.host-compat/
+/tests/host-compat/Cargo.lock
 
 # Editor and OS files
 *~
