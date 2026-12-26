@@ -28,7 +28,7 @@ Run the structural validator (needs `sh`, `sha256sum` and `python3`):
 sh tests/package-validate.sh
 ```
 
-When a read-only core checkout at the pinned `fc16662` commit and an offline
+When the read-only layout worktree at the pinned `9f3c300` commit and an offline
 Cargo cache for the crates declared in `tests/host-compat/Cargo.toml` are
 available, also run the real host-contract check:
 
@@ -37,10 +37,10 @@ sh tests/host-compat-check.sh
 ```
 
 `CORE_DIR` may point to another path only if it resolves to the same canonical
-`../../../core` checkout. The script self-tests its helpers with
+`../../../tasks/mod-host-declarative-layout` worktree. The script self-tests its helpers with
 `sh tests/host-compat-check.sh --self-test` (or `--self-test-hash`). CI runs
 only `tests/package-validate.sh`, because the host-compat check needs the
-`../../../core` checkout and a local cargo cache.
+`../../../tasks/mod-host-declarative-layout` checkout and a local cargo cache.
 
 ## Checklist
 

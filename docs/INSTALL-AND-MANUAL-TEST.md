@@ -1,9 +1,9 @@
 # Install and manual test guide — Profile Manager
 
 Documentation based on `investigaciones/003-profile-manager-y-extension-de-mod-host.md`
-and read-only inspection of `core/develop` at `fc16662` (`core@fc16662`). The
-declarative `layout` contract is based on the read-only
-`feat/mod-host-declarative-layout` worktree (HEAD `9f3c300`). The historical
+and read-only inspection of the 1.0.0 compatibility target, the layout worktree
+`feat/mod-host-declarative-layout` at `9f3c300`, plus historical
+`core/develop` at `fc16662`. The historical
 `core@fc16662` frontend lacked the `id-set` control; later Mod Host commits
 (`e5079d2`, `8b03172`, `22d7a4b`) added it, so the old label-only limitation no
 longer applies to current `core/develop` builds. **No desktop UI step here was
@@ -21,10 +21,9 @@ in `SHA256SUMS`.
 
 ## 1. Prerequisites
 
-- Desktop Modora build with `core/develop` >= `fc16662` (v4 screens + companion)
-  and declarative layout support (`feat/mod-host-declarative-layout` contract)
-  to render the 3-tab layout. `core@fc16662` predates `layout` and rejects the
-  package with `E_SCHEMA`.
+- Desktop Modora build targeting the layout-support core
+  (`feat/mod-host-declarative-layout` at `9f3c300`) to render the 3-tab layout.
+  Historical `core@fc16662` predates `layout` and rejects the package with `E_SCHEMA`.
 - The historical `core@fc16662` frontend had no `id-set` control; current
   `core/develop` builds include the id-set chip control (`e5079d2`, `8b03172`,
   `22d7a4b`).

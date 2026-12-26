@@ -16,8 +16,8 @@ Manager 1.0.0 (`1.0.0/mod.json`, checksummed by `SHA256SUMS`).
 
 Every tab places its fields inside `sections`; all nine screen fields are
 referenced exactly once, and the layout references only `screen.fields` ids (not
-companion roles). The layout requires a Mod Host with declarative layout support
-(the `feat/mod-host-declarative-layout` contract); the pinned `core@fc16662`
+companion roles). The 1.0.0 compatibility target is the layout-support core
+(`feat/mod-host-declarative-layout` at `9f3c300`); the historical `core@fc16662`
 predates `layout` and rejects it with `E_SCHEMA`.
 
 ## Validation
@@ -31,9 +31,9 @@ sh tests/host-compat-check.sh
   including the optional `layout` contract, the negative fixtures (including
   the layout fixtures), the exact 64 KiB parser boundary (generated in memory:
   65536 bytes accepted, 65537 rejected as `[size]`) and a tampered checksum.
-- `tests/host-compat-check.sh` runs mode `cargo-harness`: it compiles the six
-  real read-only core modules at commit `fc16662` verbatim (`strict_json`,
-  `screen`, `manifest`, `import`, `trust`, `companion`) offline and validates
+- `tests/host-compat-check.sh` runs mode `cargo-harness`: it compiles the seven
+  real read-only layout-worktree modules at commit `9f3c300` verbatim (`strict_json`,
+  `screen`, `layout`, `manifest`, `import`, `trust`, `companion`) offline and validates
   the package contract: exact `hostApi` `1.0.0..1.0.0`, exact capabilities
   `ui.screens` + `companion.profile`, all 8 companion roles including `avatar`,
   empty field defaults accepted, and an all-default companion snapshot that is
@@ -49,17 +49,17 @@ sh tests/host-compat-check.sh
   self-tests the hash helper, the build-failure classifier, the harness
   core-path parser and the core path drift helper, and requires the `#[path]`
   prefix in `tests/host-compat/src/main.rs` to resolve to the same canonical
-  core path as the script. `CORE_DIR` defaults to `../../../core` and must
-  resolve to the same canonical core checkout. Because the script requires core
-  HEAD `fc16662`, a newer `core/develop` stops at the pin check with
-  `ENVIRONMENT FAIL` before schema validation; that pinned core also predates
-  `layout` and rejects the current package with `E_SCHEMA`.
+  core path as the script. `CORE_DIR` defaults to
+  `../../../tasks/mod-host-declarative-layout` and must resolve to that same
+  canonical layout worktree. Because the script requires layout-worktree HEAD
+  `9f3c300`, `core/develop` stops at the pin check with `ENVIRONMENT FAIL`; the
+  historical `core@fc16662` also predates `layout` and rejects the package with `E_SCHEMA`.
   Only these prerequisite/state failures print `ENVIRONMENT FAIL:` (exit
   non-zero, not a manifest or contract failure): missing or unresolvable core
-  directory (`CORE_DIR` or the harness-relative `../../../core`); `CORE_DIR`
+  directory (`CORE_DIR` or the harness-relative `../../../tasks/mod-host-declarative-layout`); `CORE_DIR`
   resolving to a different canonical core checkout; core not being a Git
   checkout; unreadable core HEAD; core HEAD different from the pinned
-  `fc166625b962398922f52a04d3c4b5141819019b`; missing `cargo` on `PATH`; and an
+  `9f3c30010ecfb7352268909af7f28173b2fa3dad`; missing `cargo` on `PATH`; and an
   offline cargo cache/registry failure for the pinned crates declared in
   `tests/host-compat/Cargo.toml` (remedy on a networked machine:
   `cargo fetch --manifest-path tests/host-compat/Cargo.toml`). Rustc compile
@@ -71,8 +71,8 @@ sh tests/host-compat-check.sh
 
 ## Compatibility notes
 
-- **Declarative layout:** the `layout` block requires a Mod Host with the
-  declarative layout contract (`feat/mod-host-declarative-layout`). The pinned
+- **Declarative layout:** the 1.0.0 compatibility target is the layout-support
+  core `feat/mod-host-declarative-layout` at `9f3c300`; the historical
   `core@fc16662` does not know `layout` and rejects the package with `E_SCHEMA`.
 - **`id-set` UI:** the historical `core@fc16662` frontend had no `id-set`
   control, but later Mod Host commits (`e5079d2`, `8b03172`, `22d7a4b`) added

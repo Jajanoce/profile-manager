@@ -1,6 +1,6 @@
 //! Offline compatibility harness for the Profile Manager package.
-//! Compiles these six REAL read-only core modules VERBATIM (no copies):
-//! `strict_json`, `screen`, `manifest`, `import`, `trust`, `companion`.
+//! Compiles these seven REAL read-only layout-worktree modules VERBATIM (no copies):
+//! `strict_json`, `screen`, `layout`, `manifest`, `import`, `trust`, `companion`.
 //! It runs the host's own v4 parser, candidate reader, Screen/Field rules and
 //! Companion snapshot serialization/validation against the package manifest.
 //!
@@ -12,16 +12,16 @@
 
 #![allow(dead_code)]
 
-// Real core modules compiled verbatim from ../../../core relative to the repo
-// root (../../../../../../core from tests/host-compat/src), read-only. The
-// shell check parses these #[path] prefixes and fails on drift from its
-// canonical ../../../core path.
-#[path = "../../../../../../core/src-tauri/src/mod_host/strict_json.rs"] mod strict_json;
-#[path = "../../../../../../core/src-tauri/src/mod_host/screen.rs"] mod screen;
-#[path = "../../../../../../core/src-tauri/src/mod_host/manifest.rs"] mod manifest;
-#[path = "../../../../../../core/src-tauri/src/mod_host/import.rs"] mod import;
-#[path = "../../../../../../core/src-tauri/src/mod_host/trust.rs"] mod trust;
-#[path = "../../../../../../core/src-tauri/src/mod_host/companion.rs"] mod companion;
+// Real layout-worktree modules compiled verbatim from ../../../tasks/mod-host-declarative-layout
+// relative to repo root (../../../../../../tasks/mod-host-declarative-layout from tests/host-compat/src), read-only. The
+// shell check parses these #[path] prefixes and fails on drift from its canonical layout-worktree path.
+#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/strict_json.rs"] mod strict_json;
+#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/screen.rs"] mod screen;
+#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/layout.rs"] mod layout;
+#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/manifest.rs"] mod manifest;
+#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/import.rs"] mod import;
+#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/trust.rs"] mod trust;
+#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/companion.rs"] mod companion;
 
 use companion::{AppliedSnapshot, RoleValue, SnapshotOwner, SnapshotSource};
 use import::Candidate;

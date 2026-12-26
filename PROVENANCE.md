@@ -43,8 +43,8 @@ are added; `1.0.0/mod.json` and `SHA256SUMS` remain byte-identical.
 - Kind: `screens` (schema version 4), capabilities `ui.screens` and
   `companion.profile`
 - Host API range: `1.0.0` to `1.0.0`
-- Package contract target: `core@fc16662`
-  (`fc166625b962398922f52a04d3c4b5141819019b`)
+- Package contract target: `feat/mod-host-declarative-layout@9f3c300`
+  (`9f3c30010ecfb7352268909af7f28173b2fa3dad`)
 - No release tags were created.
 
 ## 4. License and attribution
@@ -59,8 +59,8 @@ text was modified. The package is distributed under AGPL-3.0-or-later.
 
 - **Platform code.** The Rust Mod Host and the Svelte frontend live in `core/`,
   which stays read-only and is not vendored here. The host-compat harness
-  compiles six core Rust modules verbatim via `#[path]` from the relative
-  `../../../core` checkout at the pinned commit.
+  compiles seven layout-worktree Rust modules verbatim via `#[path]` from the
+  relative `../../../tasks/mod-host-declarative-layout` checkout at the pinned commit.
 - **ODD records and internal evidence.** Review notes, task records and
   investigation documents are process artifacts and are not part of this
   repository.
@@ -78,7 +78,7 @@ commits are recorded in `git log`.
 
 Validation recorded in this repository is structural and host-contract only:
 `tests/package-validate.sh` checks package integrity and manifest shape, and
-`tests/host-compat-check.sh` compiles real core modules at the pinned commit and
+`tests/host-compat-check.sh` compiles real layout-worktree modules at `9f3c300` and
 checks the v4 contract offline. Desktop install, approval, activation, profile
 application, turn projection and the UI are not executed here. The core@fc16662
 frontend renders no `id-set` controls (documented in `README.md` and

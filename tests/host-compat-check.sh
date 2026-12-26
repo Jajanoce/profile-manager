@@ -1,8 +1,8 @@
 #!/bin/sh
 # Real host-contract compatibility check for the Profile Manager 1.0.0 package.
 #
-# Mode: cargo-harness (offline). Compiles six REAL read-only core modules
-# verbatim (strict_json, screen, manifest, import, trust, companion) via
+# Mode: cargo-harness (offline). Compiles seven REAL read-only layout-worktree modules
+# verbatim (strict_json, screen, layout, manifest, import, trust, companion) via
 # tests/host-compat/ and runs the host v4 parser, candidate reader, Screen/Field
 # rules and companion snapshot validation on 1.0.0/mod.json.
 # NOT compiled: host.rs (Tauri/process/record stack). Its
@@ -17,15 +17,16 @@
 #   sh tests/host-compat-check.sh --manifest PATH  # negative/mutation checks
 #   sh tests/host-compat-check.sh --self-test-hash # hash, classifier, path and drift self-tests
 #   sh tests/host-compat-check.sh --self-test      # same self-tests only
-#   CORE_DIR=/path/to/core sh tests/host-compat-check.sh  (default ../../../core
-#   relative to repo root; must resolve to the same canonical core checkout)
+#   CORE_DIR=/path/to/layout-worktree sh tests/host-compat-check.sh  (default
+#   ../../../tasks/mod-host-declarative-layout relative to repo root; must resolve to the canonical core worktree)
 # Exit status: 0 only when every check passes.
 
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root" || exit 1
-expected_core_head=fc166625b962398922f52a04d3c4b5141819019b
+expected_core_head=9f3c30010ecfb7352268909af7f28173b2fa3dad
+default_core_rel=../../../tasks/mod-host-declarative-layout
 manifest=1.0.0/mod.json
 self_test_only=0
 
@@ -64,18 +65,15 @@ report_build_failure() {
     fail "cargo harness build failed (compiler or project error, not an environment issue); fix the build errors reported above"
 }
 
-# Extract the single core/ #[path] prefix from the harness Rust source.
-# Paths must use the real <prefix>/core/src-tauri/... layout; anchoring on
-# /core/src-tauri/ avoids a greedy /core capture that mistakes a later /core/
-# segment for the core root. Missing, non-core, non-src-tauri or mixed prefixes
-# fail as a repo-internal inconsistency.
+# Extract the single layout-worktree #[path] prefix; require
+# <prefix>/tasks/mod-host-declarative-layout/src-tauri/... and one shared prefix.
 harness_core_prefix() {
     raw=$(printf '%s\n' "$1" | sed -n 's/^[[:space:]]*#\[path[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p')
     [ -n "$raw" ] || fail "harness source declares no #[path] modules"
-    prefixes=$(printf '%s\n' "$raw" | sed -n 's|^\(.*/core\)/src-tauri/.*$|\1|p')
+    prefixes=$(printf '%s\n' "$raw" | sed -n 's|^\(.*/tasks/mod-host-declarative-layout\)/src-tauri/.*$|\1|p')
     raw_count=$(printf '%s\n' "$raw" | grep -c . || true)
     prefix_count=$(printf '%s\n' "$prefixes" | grep -c . || true)
-    [ "$raw_count" = "$prefix_count" ] || fail "harness source has a #[path] outside a core/src-tauri/ tree"
+    [ "$raw_count" = "$prefix_count" ] || fail "harness source has a #[path] outside the layout worktree src-tauri/ tree"
     prefix=$(printf '%s\n' "$prefixes" | sed -n '1p')
     other=$(printf '%s\n' "$prefixes" | grep -vxF "$prefix" | sed -n '1p') || true
     [ -z "$other" ] || fail "harness source mixes #[path] core prefixes: $prefix and $other"
@@ -184,13 +182,13 @@ $offline_out"
 
 self_test_harness_core_path() {
     printf '== harness core-path parser self-test ==\n'
-    good_src='#[path = "../../../../../../core/src-tauri/src/mod_host/a.rs"] mod a;
-#[path = "../../../../../../core/src-tauri/src/mod_host/b.rs"] mod b;'
+    good_src='#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/a.rs"] mod a;
+#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/b.rs"] mod b;'
     prefix=$(harness_core_prefix "$good_src") || fail "harness-path self-test: shared core prefix was rejected"
-    [ "$prefix" = '../../../../../../core' ] || fail "harness-path self-test: unexpected prefix [$prefix]"
+    [ "$prefix" = '../../../../../../tasks/mod-host-declarative-layout' ] || fail "harness-path self-test: unexpected prefix [$prefix]"
     printf '  ok: shared #[path] core prefix accepted -> %s\n' "$prefix"
-    bad_src='#[path = "../../../../../../core/src-tauri/src/mod_host/a.rs"] mod a;
-#[path = "../../../../../../../core/src-tauri/src/mod_host/b.rs"] mod b;'
+    bad_src='#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/a.rs"] mod a;
+#[path = "../../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/b.rs"] mod b;'
     rc=0
     bad_msg=$(harness_core_prefix "$bad_src" 2>&1) || rc=$?
     [ "$rc" -ne 0 ] || fail "harness-path self-test: mixed #[path] core prefixes were accepted"
@@ -200,14 +198,19 @@ self_test_harness_core_path() {
     non_core_msg=$(harness_core_prefix "$non_core_src" 2>&1) || rc=$?
     [ "$rc" -ne 0 ] || fail "harness-path self-test: non-core #[path] was accepted"
     printf '  ok: non-core #[path] rejected (exit %s) -> %s\n' "$rc" "${non_core_msg#FAIL: }"
-    non_layout_src='#[path = "../../../../../../core/a.rs"] mod a;'
+    old_core_src='#[path = "../../../../../../core/src-tauri/src/mod_host/a.rs"] mod a;'
+    rc=0
+    old_core_msg=$(harness_core_prefix "$old_core_src" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "harness-path self-test: historical core #[path] was accepted"
+    printf '  ok: historical core #[path] rejected (exit %s) -> %s\n' "$rc" "${old_core_msg#FAIL: }"
+    non_layout_src='#[path = "../../../../../../tasks/mod-host-declarative-layout/a.rs"] mod a;'
     rc=0
     non_layout_msg=$(harness_core_prefix "$non_layout_src" 2>&1) || rc=$?
     [ "$rc" -ne 0 ] || fail "harness-path self-test: #[path] outside core/src-tauri/ was accepted"
     printf '  ok: #[path] outside core/src-tauri/ rejected (exit %s) -> %s\n' "$rc" "${non_layout_msg#FAIL: }"
-    extra_core_src='#[path = "../../../../../../core/src-tauri/src/mod_host/core/helper.rs"] mod helper;'
+    extra_core_src='#[path = "../../../../../../tasks/mod-host-declarative-layout/src-tauri/src/mod_host/core/helper.rs"] mod helper;'
     prefix=$(harness_core_prefix "$extra_core_src") || fail "harness-path self-test: path with an extra /core/ segment was rejected"
-    [ "$prefix" = '../../../../../../core' ] || fail "harness-path self-test: extra /core/ segment misparsed, got prefix [$prefix]"
+    [ "$prefix" = '../../../../../../tasks/mod-host-declarative-layout' ] || fail "harness-path self-test: extra /core/ segment misparsed, got prefix [$prefix]"
     printf '  ok: extra /core/ segment keeps the core prefix -> %s\n' "$prefix"
 }
 
@@ -248,10 +251,10 @@ self_test_harness_core_path
 self_test_core_path_drift
 [ "$self_test_only" -eq 0 ] || exit 0
 
-core_dir=${CORE_DIR:-../../../core}
-[ -d "$core_dir" ] || env_fail "core reference directory not found: $core_dir (CORE_DIR default: ../../../core relative to $root)"
+core_dir=${CORE_DIR:-$default_core_rel}
+[ -d "$core_dir" ] || env_fail "core reference directory not found: $core_dir (CORE_DIR default: $default_core_rel relative to $root)"
 core=$(cd "$core_dir" && pwd -P) || env_fail "cannot resolve core directory: $core_dir"
-harness_core=$(cd "$root/../../../core" 2>/dev/null && pwd -P) || env_fail "harness-relative core path not found: $root/../../../core"
+harness_core=$(cd "$root/$default_core_rel" 2>/dev/null && pwd -P) || env_fail "harness-relative core path not found: $root/$default_core_rel"
 [ "$core" = "$harness_core" ] || env_fail "CORE_DIR=$core_dir resolves to $core but tests/host-compat/src/main.rs #[path] includes compile from $harness_core; CORE_DIR must point to that same canonical core checkout"
 harness_src=$(cat "$root/tests/host-compat/src/main.rs") || fail "cannot read tests/host-compat/src/main.rs"
 harness_prefix=$(harness_core_prefix "$harness_src") || exit 1
@@ -260,7 +263,7 @@ harness_path_core=$(cd "$root/tests/host-compat/src/$harness_prefix" 2>/dev/null
 check_core_path_drift "$harness_path_core" "$harness_core"
 git -C "$core" rev-parse --is-inside-work-tree >/dev/null 2>&1 || env_fail "core path is not a Git checkout: $core"
 head=$(git -C "$core" rev-parse HEAD 2>/dev/null) || env_fail "cannot read core HEAD at $core"
-[ "$head" = "$expected_core_head" ] || env_fail "core HEAD is $head, expected pinned $expected_core_head (fc16662)"
+[ "$head" = "$expected_core_head" ] || env_fail "core HEAD is $head, expected pinned $expected_core_head (9f3c300)"
 
 core_status() { GIT_OPTIONAL_LOCKS=0 git -C "$core" status --short; }
 schema_path="$core/src-tauri/gen/schemas/acl-manifests.json"

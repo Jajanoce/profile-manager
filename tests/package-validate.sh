@@ -53,7 +53,12 @@ MAX_SETTING_STRING_BYTES = 2048
 MAX_LAYOUT_TABS = 8
 MAX_LAYOUT_SECTIONS = 16
 MAX_LAYOUT_FIELDS = 32
-LAYOUT_MAX_KEYS = 1 + 2 + MAX_LAYOUT_TABS * 3 + MAX_LAYOUT_TABS * MAX_LAYOUT_SECTIONS * 8
+LAYOUT_ENTRY_KEY = 1
+LAYOUT_KEYS = {"presentation", "tabs", "sections"}
+LAYOUT_TAB_KEYS = {"id", "label", "sections"}
+LAYOUT_SECTION_KEYS = {"id", "label", "collapsible", "defaultCollapsed", "columns", "fields", "filter", "boundedScroll"}
+LAYOUT_OBJECT_KEYS = len(LAYOUT_KEYS) - 1  # tabs and sections are mutually exclusive
+LAYOUT_MAX_KEYS = LAYOUT_ENTRY_KEY + LAYOUT_OBJECT_KEYS + MAX_LAYOUT_TABS * len(LAYOUT_TAB_KEYS) + MAX_LAYOUT_TABS * MAX_LAYOUT_SECTIONS * len(LAYOUT_SECTION_KEYS)
 EXPECTED_SCHEMA = 4
 EXPECTED_KIND = "screens"
 EXPECTED_ID = "modora.profile-manager"
@@ -140,7 +145,7 @@ def no_constant(value):
 def check_tree_limits(document):
     total_keys = 0
 
-    def walk_legacy(value, depth):
+    def walk_single_budget_without_layout(value, depth):
         nonlocal total_keys
         if isinstance(value, dict):
             if depth >= MAX_DEPTH:
@@ -150,17 +155,17 @@ def check_tree_limits(document):
                 reject("keys", "manifest exceeds the %d-key budget" % MAX_KEYS)
             for key, child in value.items():
                 check_json_string(key, "object key")
-                walk_legacy(child, depth + 1)
+                walk_single_budget_without_layout(child, depth + 1)
         elif isinstance(value, list):
             if depth >= MAX_DEPTH:
                 reject("depth", "nesting exceeds %d JSON containers" % MAX_DEPTH)
             for item in value:
-                walk_legacy(item, depth + 1)
+                walk_single_budget_without_layout(item, depth + 1)
         elif isinstance(value, str):
             check_json_string(value, "string value")
 
     if not (isinstance(document, dict) and "layout" in document):
-        walk_legacy(document, 0)
+        walk_single_budget_without_layout(document, 0)
         return
 
     layout_keys = 0
@@ -612,21 +617,7 @@ def validate_layout_identity(obj, where, ids, kind):
 def validate_layout_section(section, where, section_ids, field_ids, declared):
     if not isinstance(section, dict):
         reject("layout", "%s: expected object" % where)
-    check_keys(
-        section,
-        {
-            "id",
-            "label",
-            "fields",
-            "collapsible",
-            "defaultCollapsed",
-            "columns",
-            "filter",
-            "boundedScroll",
-        },
-        {"id", "label", "fields"},
-        where,
-    )
+    check_keys(section, LAYOUT_SECTION_KEYS, {"id", "label", "fields"}, where)
     validate_layout_identity(section, where, section_ids, "section")
     for key in ("collapsible", "defaultCollapsed", "filter", "boundedScroll"):
         if key in section and type(section[key]) is not bool:
@@ -686,7 +677,7 @@ def validate_layout_sections(sections, where, section_ids, field_ids, declared):
 def validate_layout(layout, declared):
     if not isinstance(layout, dict):
         reject("layout", "layout must be an object")
-    check_keys(layout, {"presentation", "tabs", "sections"}, set(), "layout")
+    check_keys(layout, LAYOUT_KEYS, set(), "layout")
     has_presentation = "presentation" in layout
     has_tabs = "tabs" in layout
     has_sections = "sections" in layout
@@ -717,7 +708,7 @@ def validate_layout(layout, declared):
             where = "layout.tabs[%d]" % index
             if not isinstance(tab, dict):
                 reject("layout", "%s: expected object" % where)
-            check_keys(tab, {"id", "label", "sections"}, {"id", "label", "sections"}, where)
+            check_keys(tab, LAYOUT_TAB_KEYS, LAYOUT_TAB_KEYS, where)
             validate_layout_identity(tab, where, tab_ids, "tab")
             validate_layout_sections(
                 tab["sections"],

@@ -80,8 +80,8 @@ profile, so these fixtures only exercise the structural validator.
 | `layout-unknown-key.json` | `layout` has an unknown key (`extra`) | `[schema] layout has unknown keys: extra` |
 | `layout-undeclared-field.json` | a section references `name` (a companion role, not a screen field) | `[layout-field] ... field 'name' is not declared in screen.fields or settings` |
 | `layout-duplicate-field.json` | `display-name` is referenced in two sections | `[layout-field] ... field 'display-name' is referenced more than once` |
-| `layout-duplicate-section-id.json` | two tabs use the same section id | `[layout-id] ... duplicate section id 'general'` |
-| `layout-duplicate-tab-id.json` | two tabs use the same tab id | `[layout-id] ... duplicate tab id 'general'` |
+| `layout-duplicate-section-id.json` | two tabs use the same section id | `[layout-id] ... duplicate section id 'same'` |
+| `layout-duplicate-tab-id.json` | two tabs use the same tab id | `[layout-id] ... duplicate tab id 'same'` |
 | `layout-bad-id.json` | tab id `Animations` starts uppercase | `[layout-id] ... expected a string matching ^[a-z][a-z0-9-]*$ of at most 32 bytes` |
 | `layout-bad-section-id.json` | section id `a_b` contains an underscore | `[layout-id] ... expected a string matching ^[a-z][a-z0-9-]*$ of at most 32 bytes` |
 | `layout-bad-label.json` | section label ` General` has leading whitespace | `[layout-label] ... expected non-empty trimmed text of at most 80 bytes without controls` |
@@ -109,14 +109,14 @@ and validated, while a 65537-byte document is rejected with `[size] manifest is
 65537 bytes, limit 65536`. No oversized blob is committed.
 
 `tests/host-compat-check.sh` is a separate read-only contract check, not a
-fixture runner. It compiles six real core `mod_host` Rust modules verbatim
-(`strict_json`, `screen`, `manifest`, `import`, `trust`, `companion`) through
-the offline harness in `tests/host-compat/` and validates `1.0.0/mod.json`
-(hostApi, capabilities, 8 companion roles, empty defaults, companion snapshot),
-while requiring core HEAD `fc16662` and unchanged core/package bytes. That
-pinned core predates the optional `layout` key, so it rejects the current
-package with `E_SCHEMA`; the layout contract is validated against a Mod Host
-with declarative layout support. The check does NOT compile `host.rs`: the
+fixture runner. It compiles seven real layout-worktree `mod_host` Rust modules
+verbatim (`strict_json`, `screen`, `layout`, `manifest`, `import`, `trust`,
+`companion`) through the offline harness in `tests/host-compat/` and validates
+`1.0.0/mod.json` including `layout` (hostApi, capabilities, 8 companion roles,
+empty defaults, companion snapshot), while requiring layout-worktree HEAD
+`9f3c300` and unchanged worktree/package bytes. The historical `core@fc16662`
+predates `layout` and rejects the package with `E_SCHEMA`; the layout contract
+is validated against that worktree. The check does NOT compile `host.rs`: the
 all-default role projection from `build_companion_snapshot`/`role_value` is
 manually mirrored in `tests/host-compat/src/main.rs`, so a regression there
 would NOT fail this check. See the root `README.md` for that exact boundary and
