@@ -40,7 +40,7 @@ sh tests/host-compat-check.sh
 `../../../core` checkout. The script self-tests its helpers with
 `sh tests/host-compat-check.sh --self-test` (or `--self-test-hash`). CI runs
 only `tests/package-validate.sh`, because the host-compat check needs the
-sibling core checkout and a local cargo cache.
+`../../../core` checkout and a local cargo cache.
 
 ## Checklist
 

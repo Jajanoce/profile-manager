@@ -15,7 +15,7 @@
 # SHA256SUMS bytes must also be unchanged. Usage:
 #   sh tests/host-compat-check.sh
 #   sh tests/host-compat-check.sh --manifest PATH  # negative/mutation checks
-#   sh tests/host-compat-check.sh --self-test-hash # hash, classifier and path self-tests
+#   sh tests/host-compat-check.sh --self-test-hash # hash, classifier, path and drift self-tests
 #   sh tests/host-compat-check.sh --self-test      # same self-tests only
 #   CORE_DIR=/path/to/core sh tests/host-compat-check.sh  (default ../../../core
 #   relative to repo root; must resolve to the same canonical core checkout)
@@ -59,24 +59,35 @@ classify_build_failure() {
 report_build_failure() {
     [ -z "$1" ] || printf '%s\n' "$1" >&2
     if [ "$(classify_build_failure "$1")" = env_fail ]; then
-        env_fail "offline cargo harness build failed: the pinned crates declared in tests/host-compat/Cargo.toml are missing from the local offline cargo cache (or the toolchain is incomplete). Remedy on a machine with network: cargo fetch --manifest-path tests/host-compat/Cargo.toml"
+        env_fail "offline cargo harness build failed: the pinned crates declared in tests/host-compat/Cargo.toml are missing from the local offline cargo cache. Remedy on a machine with network: cargo fetch --manifest-path tests/host-compat/Cargo.toml"
     fi
     fail "cargo harness build failed (compiler or project error, not an environment issue); fix the build errors reported above"
 }
 
 # Extract the single core/ #[path] prefix from the harness Rust source.
-# Missing, non-core or mixed prefixes fail as a repo-internal inconsistency.
+# Paths must use the real <prefix>/core/src-tauri/... layout; anchoring on
+# /core/src-tauri/ avoids a greedy /core capture that mistakes a later /core/
+# segment for the core root. Missing, non-core, non-src-tauri or mixed prefixes
+# fail as a repo-internal inconsistency.
 harness_core_prefix() {
     raw=$(printf '%s\n' "$1" | sed -n 's/^[[:space:]]*#\[path[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p')
     [ -n "$raw" ] || fail "harness source declares no #[path] modules"
-    prefixes=$(printf '%s\n' "$raw" | sed -n 's|^\(.*/core\)/.*$|\1|p')
+    prefixes=$(printf '%s\n' "$raw" | sed -n 's|^\(.*/core\)/src-tauri/.*$|\1|p')
     raw_count=$(printf '%s\n' "$raw" | grep -c . || true)
     prefix_count=$(printf '%s\n' "$prefixes" | grep -c . || true)
-    [ "$raw_count" = "$prefix_count" ] || fail "harness source has a #[path] outside a core/ tree"
+    [ "$raw_count" = "$prefix_count" ] || fail "harness source has a #[path] outside a core/src-tauri/ tree"
     prefix=$(printf '%s\n' "$prefixes" | sed -n '1p')
     other=$(printf '%s\n' "$prefixes" | grep -vxF "$prefix" | sed -n '1p') || true
     [ -z "$other" ] || fail "harness source mixes #[path] core prefixes: $prefix and $other"
     printf '%s\n' "$prefix"
+}
+
+# Compare the core tree resolved from the harness #[path] prefix with the
+# canonical core checkout; drift is a repo-internal FAIL, not ENVIRONMENT FAIL.
+check_core_path_drift() {
+    resolved=$1; canonical=$2
+    [ "$resolved" = "$canonical" ] ||
+        fail "core path drift: tests/host-compat/src/main.rs #[path] prefix resolves to $resolved, but tests/host-compat-check.sh canonical core is $canonical"
 }
 
 # Validate a digest as exactly 64 lowercase hex characters; never accept empty.
@@ -165,18 +176,21 @@ $offline_out"
     case "$env_note" in
         *=1.2.3*) fail "classifier self-test: environment message hardcodes crate versions" ;;
     esac
+    case "$env_msg" in
+        *'toolchain is incomplete'*) fail "classifier self-test: environment message blames an incomplete toolchain" ;;
+    esac
     printf '  ok: missing offline crate exits 1 with ENVIRONMENT FAIL and points to tests/host-compat/Cargo.toml\n'
 }
 
 self_test_harness_core_path() {
     printf '== harness core-path parser self-test ==\n'
-    good_src='#[path = "../../../../../../core/a.rs"] mod a;
-#[path = "../../../../../../core/b.rs"] mod b;'
+    good_src='#[path = "../../../../../../core/src-tauri/src/mod_host/a.rs"] mod a;
+#[path = "../../../../../../core/src-tauri/src/mod_host/b.rs"] mod b;'
     prefix=$(harness_core_prefix "$good_src") || fail "harness-path self-test: shared core prefix was rejected"
     [ "$prefix" = '../../../../../../core' ] || fail "harness-path self-test: unexpected prefix [$prefix]"
     printf '  ok: shared #[path] core prefix accepted -> %s\n' "$prefix"
-    bad_src='#[path = "../../../../../../core/a.rs"] mod a;
-#[path = "../../../../../../../core/b.rs"] mod b;'
+    bad_src='#[path = "../../../../../../core/src-tauri/src/mod_host/a.rs"] mod a;
+#[path = "../../../../../../../core/src-tauri/src/mod_host/b.rs"] mod b;'
     rc=0
     bad_msg=$(harness_core_prefix "$bad_src" 2>&1) || rc=$?
     [ "$rc" -ne 0 ] || fail "harness-path self-test: mixed #[path] core prefixes were accepted"
@@ -186,6 +200,40 @@ self_test_harness_core_path() {
     non_core_msg=$(harness_core_prefix "$non_core_src" 2>&1) || rc=$?
     [ "$rc" -ne 0 ] || fail "harness-path self-test: non-core #[path] was accepted"
     printf '  ok: non-core #[path] rejected (exit %s) -> %s\n' "$rc" "${non_core_msg#FAIL: }"
+    non_layout_src='#[path = "../../../../../../core/a.rs"] mod a;'
+    rc=0
+    non_layout_msg=$(harness_core_prefix "$non_layout_src" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "harness-path self-test: #[path] outside core/src-tauri/ was accepted"
+    printf '  ok: #[path] outside core/src-tauri/ rejected (exit %s) -> %s\n' "$rc" "${non_layout_msg#FAIL: }"
+    extra_core_src='#[path = "../../../../../../core/src-tauri/src/mod_host/core/helper.rs"] mod helper;'
+    prefix=$(harness_core_prefix "$extra_core_src") || fail "harness-path self-test: path with an extra /core/ segment was rejected"
+    [ "$prefix" = '../../../../../../core' ] || fail "harness-path self-test: extra /core/ segment misparsed, got prefix [$prefix]"
+    printf '  ok: extra /core/ segment keeps the core prefix -> %s\n' "$prefix"
+}
+
+self_test_core_path_drift() {
+    printf '== core path drift helper self-test ==\n'
+    tmpdir=$(mktemp -d) || fail "drift self-test: mktemp -d failed"
+    mkdir "$tmpdir/core" "$tmpdir/other" || fail "drift self-test: cannot create temp dirs"
+    ok_rc=0
+    ok_msg=$(check_core_path_drift "$tmpdir/core" "$tmpdir/core" 2>&1) || ok_rc=$?
+    drift_rc=0
+    drift_msg=$(check_core_path_drift "$tmpdir/other" "$tmpdir/core" 2>&1) || drift_rc=$?
+    rmdir "$tmpdir/core" "$tmpdir/other" "$tmpdir" || true
+    [ "$ok_rc" -eq 0 ] || fail "drift self-test: matching core path exited $ok_rc: $ok_msg"
+    case "$ok_msg" in
+        *'FAIL:'*) fail "drift self-test: matching core path printed FAIL" ;;
+    esac
+    printf '  ok: matching core path accepted (exit %s)\n' "$ok_rc"
+    [ "$drift_rc" -ne 0 ] || fail "drift self-test: core path drift was accepted"
+    case "$drift_msg" in
+        *'FAIL: core path drift:'*) ;;
+        *) fail "drift self-test: drift did not report FAIL core path drift" ;;
+    esac
+    case "$drift_msg" in
+        *'ENVIRONMENT FAIL'*) fail "drift self-test: drift was reported as an environment failure" ;;
+    esac
+    printf '  ok: core path drift rejected (exit %s) -> %s\n' "$drift_rc" "${drift_msg#FAIL: }"
 }
 
 case "${1:-}" in
@@ -197,6 +245,7 @@ esac
 self_test_hashes
 self_test_build_failure_classification
 self_test_harness_core_path
+self_test_core_path_drift
 [ "$self_test_only" -eq 0 ] || exit 0
 
 core_dir=${CORE_DIR:-../../../core}
@@ -208,8 +257,7 @@ harness_src=$(cat "$root/tests/host-compat/src/main.rs") || fail "cannot read te
 harness_prefix=$(harness_core_prefix "$harness_src") || exit 1
 harness_path_core=$(cd "$root/tests/host-compat/src/$harness_prefix" 2>/dev/null && pwd -P) ||
     fail "tests/host-compat/src/main.rs #[path] prefix $harness_prefix does not resolve from tests/host-compat/src"
-[ "$harness_path_core" = "$harness_core" ] ||
-    fail "core path drift: tests/host-compat/src/main.rs #[path] prefix ($harness_prefix) resolves to $harness_path_core, but tests/host-compat-check.sh canonical core is $harness_core"
+check_core_path_drift "$harness_path_core" "$harness_core"
 git -C "$core" rev-parse --is-inside-work-tree >/dev/null 2>&1 || env_fail "core path is not a Git checkout: $core"
 head=$(git -C "$core" rev-parse HEAD 2>/dev/null) || env_fail "cannot read core HEAD at $core"
 [ "$head" = "$expected_core_head" ] || env_fail "core HEAD is $head, expected pinned $expected_core_head (fc16662)"

@@ -28,11 +28,11 @@ sh tests/host-compat-check.sh
   checks that snapshot; a regression in host.rs `build_companion_snapshot` or
   `role_value` would NOT fail this check.
   It verifies core HEAD/status/schema hash and package bytes before and after,
-  self-tests the hash helper, the build-failure classifier and the harness
-  core-path parser, and requires the `#[path]` prefix in
-  `tests/host-compat/src/main.rs` to resolve to the same canonical core path as
-  the script. `CORE_DIR` defaults to `../../../core` and must resolve to the
-  same canonical core checkout.
+  self-tests the hash helper, the build-failure classifier, the harness
+  core-path parser and the core path drift helper, and requires the `#[path]`
+  prefix in `tests/host-compat/src/main.rs` to resolve to the same canonical
+  core path as the script. `CORE_DIR` defaults to `../../../core` and must
+  resolve to the same canonical core checkout.
   Only these prerequisite/state failures print `ENVIRONMENT FAIL:` (exit
   non-zero, not a manifest or contract failure): missing or unresolvable core
   directory (`CORE_DIR` or the harness-relative `../../../core`); `CORE_DIR`
