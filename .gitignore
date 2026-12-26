@@ -1,0 +1,11 @@
+# Local tooling
+.atl/
+
+# Editor and OS files
+*~
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
