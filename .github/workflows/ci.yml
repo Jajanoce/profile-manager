@@ -16,7 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # tests/host-compat-check.sh is not run in CI: it needs a sibling core
-      # checkout at the pinned commit and a local cargo cache.
+      # tests/host-compat-check.sh is not run in CI: it needs a core checkout
+      # at ../../../core relative to the repo root, at the pinned commit, and
+      # a local cargo cache.
       - name: Validate package manifests
         run: sh tests/package-validate.sh

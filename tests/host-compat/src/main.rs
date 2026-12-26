@@ -12,7 +12,10 @@
 
 #![allow(dead_code)]
 
-// Real core modules compiled verbatim from ../../../core (read-only).
+// Real core modules compiled verbatim from ../../../core relative to the repo
+// root (../../../../../../core from tests/host-compat/src), read-only. The
+// shell check parses these #[path] prefixes and fails on drift from its
+// canonical ../../../core path.
 #[path = "../../../../../../core/src-tauri/src/mod_host/strict_json.rs"] mod strict_json;
 #[path = "../../../../../../core/src-tauri/src/mod_host/screen.rs"] mod screen;
 #[path = "../../../../../../core/src-tauri/src/mod_host/manifest.rs"] mod manifest;

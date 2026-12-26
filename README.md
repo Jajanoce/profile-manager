@@ -28,10 +28,38 @@ sh tests/host-compat-check.sh
   checks that snapshot; a regression in host.rs `build_companion_snapshot` or
   `role_value` would NOT fail this check.
   It verifies core HEAD/status/schema hash and package bytes before and after,
-  self-tests the hash helper (a missing path and an invalid digest must fail),
-  accepts `CORE_DIR` (default `../../../core`, must resolve to the same
-  canonical core checkout) and reports missing core or offline cargo-cache
-  prerequisites as ENVIRONMENT failures, not manifest failures.
+  self-tests the hash helper, the build-failure classifier and the harness
+  core-path parser, and requires the `#[path]` prefix in
+  `tests/host-compat/src/main.rs` to resolve to the same canonical core path as
+  the script. `CORE_DIR` defaults to `../../../core` and must resolve to the
+  same canonical core checkout.
+  Only these prerequisite/state failures print `ENVIRONMENT FAIL:` (exit
+  non-zero, not a manifest or contract failure): missing or unresolvable core
+  directory (`CORE_DIR` or the harness-relative `../../../core`); `CORE_DIR`
+  resolving to a different canonical core checkout; core not being a Git
+  checkout; unreadable core HEAD; core HEAD different from the pinned
+  `fc166625b962398922f52a04d3c4b5141819019b`; missing `cargo` on `PATH`; and an
+  offline cargo cache/registry failure for the pinned crates declared in
+  `tests/host-compat/Cargo.toml` (remedy on a networked machine:
+  `cargo fetch --manifest-path tests/host-compat/Cargo.toml`). Rustc compile
+  errors, contract rejections, core-path drift and hash/integrity mismatches
+  print `FAIL:` without `cargo fetch` advice.
   The check is structural only: installing, approving, activating or applying a
   profile, and the core UI/turn-projection runtime (including blank-voice
   text-only/no-warning behavior), are not executed here.
+
+## Known limitation (core@fc16662)
+
+The Rust backend (`core/src-tauri/src/mod_host/screen.rs`) supports `id-set`
+fields, but the core@fc16662 frontend has no `id-set` control:
+`ModSettingsForm.svelte` only renders mod `settings`
+(boolean/integer/string/enum), and `ScreenRecordForm.svelte` renders screen
+record fields only for boolean, integer, string, enum and text. In this package
+`idle-set`, `gesture-set` and `photo-poses` are `id-set` fields: the desktop UI
+shows their labels without inputs, Save omits them (stored unset/`null`), and
+entering ids or explicit `[]` from the UI is not possible at fc16662. See
+[docs/INSTALL-AND-MANUAL-TEST.md](docs/INSTALL-AND-MANUAL-TEST.md).
+
+## License
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE) and [PROVENANCE.md](PROVENANCE.md).

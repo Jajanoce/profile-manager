@@ -77,12 +77,15 @@ text fields show `{used} / {max} bytes`.
   activation.
 
 **Not implemented / not found in fc16662:** `idle-set`, `gesture-set` and
-`photo-poses` are `id-set` fields, but the core@fc16662 Mods form implements
-boolean, integer, string, enum and text only and renders no `id-set` control.
-**Idle**, **Gesture** and **Photo poses** show labels without inputs; Save omits
-them, so the snapshot stores them unset (`null`). Host/resolver accept `[]` and
-id arrays (`[]`/unset contribute no animation or pose, no warning), but entering
-ids or explicit `[]` in the desktop UI is not available at fc16662.
+`photo-poses` are `id-set` fields, and the Rust backend (`screen.rs`) supports
+`id-set`, but the core@fc16662 frontend renders no `id-set` control:
+`ScreenRecordForm.svelte` implements boolean, integer, string, enum and text
+only, and `ModSettingsForm.svelte` renders only mod `settings`
+(boolean/integer/string/enum). **Idle**, **Gesture** and **Photo poses** show
+labels without inputs; Save omits them, so the snapshot stores them unset
+(`null`). Host/resolver accept `[]` and id arrays (`[]`/unset contribute no
+animation or pose, no warning), but entering ids or explicit `[]` in the desktop
+UI is not available at fc16662.
 
 ## 4. Manual edge-case tests
 
@@ -194,7 +197,7 @@ it, not executed here.
 
 - `mods/profile-manager/main/1.0.0/mod.json:1-105` (id, version, fields, labels, defaults, 8 `companion` mappings, `id-set` declarations); digest matches `mods/profile-manager/main/SHA256SUMS:1`.
 - `core/src/routes/app/settings/mods/+page.svelte:46,253-277,279-315,332-375,381-401`; `core/src/routes/app/settings/developer/+page.svelte:268-278`; `core/src/routes/app/settings/+layout.svelte:25-26`; `core/src/lib/stores/mods-developer-mode.svelte.ts:3-25`; `core/src/lib/db/storage-inventory.ts:14` — gates, labels, activation, nav, storage key.
-- `core/src/lib/components/mod-host/ImportDialog.svelte:43-77`; `core/src/lib/components/mod-host/ScreenPanel.svelte:224-289`; `core/src/lib/components/mod-host/ScreenRecordForm.svelte:56-111` — import/preview, screen actions/labels, field types (no `id-set`), byte hint.
+- `core/src/lib/components/mod-host/ImportDialog.svelte:43-77`; `core/src/lib/components/mod-host/ScreenPanel.svelte:224-289`; `core/src/lib/components/mod-host/ScreenRecordForm.svelte:56-111`; `core/src/lib/components/mod-host/ModSettingsForm.svelte:46-63` — import/preview, screen actions/labels, field types (no `id-set` in either form; `ModSettingsForm` renders `settings` only), byte hint.
 - `core/src/lib/components/mod-host/CompanionProjectionControls.svelte:25-28,89-122`; `core/messages/en.json:10-24,71-104` — projection UI/statuses/takeover/warnings and exact English texts.
 - `core/src/lib/services/mod-host/screens.ts:28-31,50-51,96-111,172-192`; `core/src-tauri/src/mod_host/records.rs:207-275`; `core/src-tauri/src/mod_host/screen.rs:131-147,354-377` — row fallback, cleared-field omission, optional id-set, warning mapping, CRUD, draft defaults, id-set bounds.
 - `core/src-tauri/src/mod_host/host.rs:48,556-591,704-755,1082-1225,1234-1285,1326-1395,1455-1469,1828-1900,2180-2206` — safe mode, boundary commit, apply/clear, restore warnings, activation/deactivation, snapshot roles.

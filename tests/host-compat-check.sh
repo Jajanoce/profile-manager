@@ -15,7 +15,8 @@
 # SHA256SUMS bytes must also be unchanged. Usage:
 #   sh tests/host-compat-check.sh
 #   sh tests/host-compat-check.sh --manifest PATH  # negative/mutation checks
-#   sh tests/host-compat-check.sh --self-test-hash # hash helper self-test
+#   sh tests/host-compat-check.sh --self-test-hash # hash, classifier and path self-tests
+#   sh tests/host-compat-check.sh --self-test      # same self-tests only
 #   CORE_DIR=/path/to/core sh tests/host-compat-check.sh  (default ../../../core
 #   relative to repo root; must resolve to the same canonical core checkout)
 # Exit status: 0 only when every check passes.
@@ -29,10 +30,53 @@ manifest=1.0.0/mod.json
 self_test_only=0
 
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
-usage() { fail "usage: sh tests/host-compat-check.sh [--manifest PATH | --self-test-hash]"; }
+usage() { fail "usage: sh tests/host-compat-check.sh [--manifest PATH | --self-test | --self-test-hash]"; }
 env_fail() {
     printf 'ENVIRONMENT FAIL: %s\n  This is an environment requirement, not a manifest or contract failure.\n' "$1" >&2
     exit 1
+}
+
+# Classify a failed offline cargo build from its captured output: prints
+# "env_fail" or "fail". Precedence is deliberate: a rustc compile error always
+# wins as "fail" even when offline/registry markers also appear, so a code
+# error is never hidden as an environment issue or given cargo fetch advice.
+# Only known cargo offline/registry/cache markers are "env_fail"; anything
+# unrecognized stays "fail".
+classify_build_failure() {
+    case "$1" in
+        *'error[E'*|*'could not compile'*) printf 'fail\n'; return 0 ;;
+    esac
+    case "$1" in
+        *'--offline'*|*'failed to download'*|*'no matching package named'*|*'failed to select a version'*|*'failed to get'*|*'unable to update registry'*|*'attempting to make an HTTP request'*)
+            printf 'env_fail\n'; return 0 ;;
+    esac
+    printf 'fail\n'
+}
+
+# Report a failed cargo build: build/compiler errors are FAIL (no cargo fetch
+# advice); only classified offline/cache failures become ENVIRONMENT FAIL and
+# point at tests/host-compat/Cargo.toml instead of hardcoding crate versions.
+report_build_failure() {
+    [ -z "$1" ] || printf '%s\n' "$1" >&2
+    if [ "$(classify_build_failure "$1")" = env_fail ]; then
+        env_fail "offline cargo harness build failed: the pinned crates declared in tests/host-compat/Cargo.toml are missing from the local offline cargo cache (or the toolchain is incomplete). Remedy on a machine with network: cargo fetch --manifest-path tests/host-compat/Cargo.toml"
+    fi
+    fail "cargo harness build failed (compiler or project error, not an environment issue); fix the build errors reported above"
+}
+
+# Extract the single core/ #[path] prefix from the harness Rust source.
+# Missing, non-core or mixed prefixes fail as a repo-internal inconsistency.
+harness_core_prefix() {
+    raw=$(printf '%s\n' "$1" | sed -n 's/^[[:space:]]*#\[path[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p')
+    [ -n "$raw" ] || fail "harness source declares no #[path] modules"
+    prefixes=$(printf '%s\n' "$raw" | sed -n 's|^\(.*/core\)/.*$|\1|p')
+    raw_count=$(printf '%s\n' "$raw" | grep -c . || true)
+    prefix_count=$(printf '%s\n' "$prefixes" | grep -c . || true)
+    [ "$raw_count" = "$prefix_count" ] || fail "harness source has a #[path] outside a core/ tree"
+    prefix=$(printf '%s\n' "$prefixes" | sed -n '1p')
+    other=$(printf '%s\n' "$prefixes" | grep -vxF "$prefix" | sed -n '1p') || true
+    [ -z "$other" ] || fail "harness source mixes #[path] core prefixes: $prefix and $other"
+    printf '%s\n' "$prefix"
 }
 
 # Validate a digest as exactly 64 lowercase hex characters; never accept empty.
@@ -60,26 +104,99 @@ self_test_hashes() {
     missing_out=$(file_hash "$tmpdir/missing-file.json" 2>&1) || missing_rc=$?
     rmdir "$tmpdir" || true
     [ "$missing_rc" -ne 0 ] || fail "hash self-test: nonexistent path was accepted"
-    printf '  ok: nonexistent path rejected (exit %s) -> %s\n' "$missing_rc" "$missing_out"
+    printf '  ok: nonexistent path rejected (exit %s) -> %s\n' "$missing_rc" "${missing_out#FAIL: }"
     bad_rc=0
     bad_out=$(validate_hash "not-a-64-hex-digest" "selftest-invalid" 2>&1) || bad_rc=$?
     [ "$bad_rc" -ne 0 ] || fail "hash self-test: invalid digest was accepted"
-    printf '  ok: invalid digest rejected (exit %s) -> %s\n' "$bad_rc" "$bad_out"
+    printf '  ok: invalid digest rejected (exit %s) -> %s\n' "$bad_rc" "${bad_out#FAIL: }"
     short_rc=0
     short_out=$(validate_hash "$(printf '%063d' 0)" "selftest-short" 2>&1) || short_rc=$?
     [ "$short_rc" -ne 0 ] || fail "hash self-test: short digest was accepted"
-    printf '  ok: short digest rejected (exit %s) -> %s\n' "$short_rc" "$short_out"
+    printf '  ok: short digest rejected (exit %s) -> %s\n' "$short_rc" "${short_out#FAIL: }"
     sample=$(file_hash 1.0.0/mod.json) || fail "hash self-test: cannot hash 1.0.0/mod.json"
     printf '  ok: valid digest accepted -> %s (1.0.0/mod.json)\n' "$sample"
 }
 
+self_test_build_failure_classification() {
+    printf '== build-failure classifier self-test ==\n'
+    rustc_out='error[E0425]: cannot find value `missing` in this scope
+error: could not compile `host-compat` (bin "host-compat") due to 1 previous error'
+    offline_out='error: failed to select a version for the requirement `probe-crate = "=1.2.3"`
+error: no matching package named `probe-crate` found
+As a reminder, you are using offline mode (--offline)'
+    mixed_out="$rustc_out
+$offline_out"
+    for case_name in rustc mixed unknown; do
+        case "$case_name" in
+            rustc) sample=$rustc_out ;;
+            mixed) sample=$mixed_out ;;
+            unknown) sample='error: something unexpected happened' ;;
+        esac
+        kind=$(classify_build_failure "$sample") || fail "classifier self-test: classify_build_failure failed for $case_name"
+        [ "$kind" = fail ] || fail "classifier self-test: $case_name output classified as [$kind], expected [fail]"
+    done
+    printf '  ok: rustc error, mixed output and unknown output classify as build failure (FAIL)\n'
+    rc=0
+    fail_msg=$(report_build_failure "$rustc_out" 2>&1) || rc=$?
+    [ "$rc" -eq 1 ] || fail "classifier self-test: build failure exit code was $rc, expected 1"
+    case "$fail_msg" in
+        *'FAIL: '*) ;;
+        *) fail "classifier self-test: build failure did not print a FAIL message" ;;
+    esac
+    case "$fail_msg" in
+        *'cargo fetch'*) fail "classifier self-test: compile failure suggested cargo fetch" ;;
+        *'ENVIRONMENT FAIL'*) fail "classifier self-test: compile failure was reported as environment" ;;
+    esac
+    printf '  ok: rustc compile error exits 1 with FAIL and no cargo fetch or environment advice\n'
+    kind=$(classify_build_failure "$offline_out") || fail "classifier self-test: classify_build_failure failed for offline crate cache"
+    [ "$kind" = env_fail ] || fail "classifier self-test: offline crate failure classified as [$kind], expected [env_fail]"
+    rc=0
+    env_msg=$(report_build_failure "$offline_out" 2>&1) || rc=$?
+    [ "$rc" -eq 1 ] || fail "classifier self-test: environment failure exit code was $rc, expected 1"
+    case "$env_msg" in
+        *'ENVIRONMENT FAIL: '*tests/host-compat/Cargo.toml*) ;;
+        *) fail "classifier self-test: missing offline crate did not print ENVIRONMENT FAIL with Cargo.toml guidance" ;;
+    esac
+    case "$env_msg" in
+        *'cargo fetch --manifest-path tests/host-compat/Cargo.toml'*) ;;
+        *) fail "classifier self-test: missing offline crate did not suggest cargo fetch for Cargo.toml" ;;
+    esac
+    env_note=${env_msg#*'ENVIRONMENT FAIL: '}
+    case "$env_note" in
+        *=1.2.3*) fail "classifier self-test: environment message hardcodes crate versions" ;;
+    esac
+    printf '  ok: missing offline crate exits 1 with ENVIRONMENT FAIL and points to tests/host-compat/Cargo.toml\n'
+}
+
+self_test_harness_core_path() {
+    printf '== harness core-path parser self-test ==\n'
+    good_src='#[path = "../../../../../../core/a.rs"] mod a;
+#[path = "../../../../../../core/b.rs"] mod b;'
+    prefix=$(harness_core_prefix "$good_src") || fail "harness-path self-test: shared core prefix was rejected"
+    [ "$prefix" = '../../../../../../core' ] || fail "harness-path self-test: unexpected prefix [$prefix]"
+    printf '  ok: shared #[path] core prefix accepted -> %s\n' "$prefix"
+    bad_src='#[path = "../../../../../../core/a.rs"] mod a;
+#[path = "../../../../../../../core/b.rs"] mod b;'
+    rc=0
+    bad_msg=$(harness_core_prefix "$bad_src" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "harness-path self-test: mixed #[path] core prefixes were accepted"
+    printf '  ok: mixed #[path] core prefixes rejected (exit %s) -> %s\n' "$rc" "${bad_msg#FAIL: }"
+    non_core_src='#[path = "../vendor/a.rs"] mod a;'
+    rc=0
+    non_core_msg=$(harness_core_prefix "$non_core_src" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "harness-path self-test: non-core #[path] was accepted"
+    printf '  ok: non-core #[path] rejected (exit %s) -> %s\n' "$rc" "${non_core_msg#FAIL: }"
+}
+
 case "${1:-}" in
     --manifest) [ "$#" -eq 2 ] || usage; manifest=$2 ;;
-    --self-test-hash) [ "$#" -eq 1 ] || usage; self_test_only=1 ;;
+    --self-test-hash|--self-test) [ "$#" -eq 1 ] || usage; self_test_only=1 ;;
     '') ;;
     *) usage ;;
 esac
 self_test_hashes
+self_test_build_failure_classification
+self_test_harness_core_path
 [ "$self_test_only" -eq 0 ] || exit 0
 
 core_dir=${CORE_DIR:-../../../core}
@@ -87,6 +204,12 @@ core_dir=${CORE_DIR:-../../../core}
 core=$(cd "$core_dir" && pwd -P) || env_fail "cannot resolve core directory: $core_dir"
 harness_core=$(cd "$root/../../../core" 2>/dev/null && pwd -P) || env_fail "harness-relative core path not found: $root/../../../core"
 [ "$core" = "$harness_core" ] || env_fail "CORE_DIR=$core_dir resolves to $core but tests/host-compat/src/main.rs #[path] includes compile from $harness_core; CORE_DIR must point to that same canonical core checkout"
+harness_src=$(cat "$root/tests/host-compat/src/main.rs") || fail "cannot read tests/host-compat/src/main.rs"
+harness_prefix=$(harness_core_prefix "$harness_src") || exit 1
+harness_path_core=$(cd "$root/tests/host-compat/src/$harness_prefix" 2>/dev/null && pwd -P) ||
+    fail "tests/host-compat/src/main.rs #[path] prefix $harness_prefix does not resolve from tests/host-compat/src"
+[ "$harness_path_core" = "$harness_core" ] ||
+    fail "core path drift: tests/host-compat/src/main.rs #[path] prefix ($harness_prefix) resolves to $harness_path_core, but tests/host-compat-check.sh canonical core is $harness_core"
 git -C "$core" rev-parse --is-inside-work-tree >/dev/null 2>&1 || env_fail "core path is not a Git checkout: $core"
 head=$(git -C "$core" rev-parse HEAD 2>/dev/null) || env_fail "cannot read core HEAD at $core"
 [ "$head" = "$expected_core_head" ] || env_fail "core HEAD is $head, expected pinned $expected_core_head (fc16662)"
@@ -115,8 +238,7 @@ command -v cargo >/dev/null 2>&1 ||
 mkdir -p "$root/.host-compat/target"
 if ! build_out=$(CARGO_TARGET_DIR="$root/.host-compat/target" \
     cargo build --offline --quiet --manifest-path "$root/tests/host-compat/Cargo.toml" 2>&1); then
-    [ -z "$build_out" ] || printf '%s\n' "$build_out" >&2
-    env_fail "offline cargo harness build failed (pinned crates libc=0.2.191, semver=1.0.28, serde=1.0.229, serde_json=1.0.154, sha2=0.10.9); missing offline crate cache or incomplete toolchain is an ENVIRONMENT requirement, not a manifest failure. Remedy on a machine with network: cargo fetch --manifest-path tests/host-compat/Cargo.toml"
+    report_build_failure "$build_out"
 fi
 harness="$root/.host-compat/target/debug/host-compat"
 [ -x "$harness" ] || fail "harness binary was not built at $harness"
