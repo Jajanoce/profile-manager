@@ -16,8 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # tests/host-compat-check.sh is not run in CI: it needs a core checkout
-      # at ../../../core relative to the repo root, at the pinned commit, and
-      # a local cargo cache.
+      # tests/host-compat-check.sh is not run in CI: it needs the read-only
+      # host reference checkout at ../../../tasks/mod-host-custom-ui at the
+      # pinned commit 8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f, plus a local
+      # cargo cache; it extracts committed host sources into .host-compat/.
+      - name: Validate UI logic
+        run: node --test tests/ui-logic.test.mjs
+
       - name: Validate package manifests
         run: sh tests/package-validate.sh

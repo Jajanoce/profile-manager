@@ -1,31 +1,38 @@
 #!/bin/sh
 # Real host-contract compatibility check for the Profile Manager 1.0.0 package.
 #
-# Mode: cargo-harness (offline). Compiles six REAL read-only core modules
-# verbatim (strict_json, screen, manifest, import, trust, companion) via
-# tests/host-compat/ and runs the host v4 parser, candidate reader, Screen/Field
-# rules and companion snapshot validation on 1.0.0/mod.json.
-# NOT compiled: host.rs (Tauri/process/record stack). Its
-# build_companion_snapshot/role_value (~2180-2206) are MANUALLY MIRRORED in
-# tests/host-compat/src/main.rs, so a regression there would NOT fail this check.
-# Proves the declared contract only; the app, install/activate and UI/turn
-# runtime projection remain core-owned and are not executed here.
-# Core is read-only: HEAD must match the pinned commit, and core status plus
-# the acl-manifests.json hash must be identical before/after. mod.json and
-# SHA256SUMS bytes must also be unchanged. Usage:
+# Mode: cargo-harness (offline). Extracts six REAL read-only host modules
+# verbatim at pinned commit 8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f of the
+# read-only host reference (default ../../../tasks/mod-host-custom-ui) into
+# the gitignored .host-compat/host-8711feb/ directory via `git show`:
+# strict_json, screen, manifest, import, trust, companion. It then runs the
+# host v5 parser, Candidate::read + verify_ui_bundle (declared ui file lengths,
+# SHA-256, symlinks and undeclared files), Screen/Field rules and companion
+# snapshot validation on 1.0.0/mod.json in tests/host-compat/.
+# NOT compiled: host.rs (Tauri/process/record stack), ui_protocol.rs and the
+# runtime/ui-bridge layer. Its build_companion_snapshot/role_value are
+# MANUALLY MIRRORED in tests/host-compat/src/main.rs, so a regression there
+# would NOT fail this check. Proves the declared contract only; the app,
+# install/activate and UI/turn runtime projection remain host-owned and are
+# not executed here.
+# Host reference is strictly read-only: HEAD must match the pinned commit,
+# and host status plus the acl-manifests.json hash must be identical
+# before/after. Never writes, builds, runs cargo or creates files inside it.
+# mod.json and SHA256SUMS bytes must also be unchanged. Usage:
 #   sh tests/host-compat-check.sh
 #   sh tests/host-compat-check.sh --manifest PATH  # negative/mutation checks
 #   sh tests/host-compat-check.sh --self-test-hash # hash, classifier, path and drift self-tests
 #   sh tests/host-compat-check.sh --self-test      # same self-tests only
-#   CORE_DIR=/path/to/core sh tests/host-compat-check.sh  (default ../../../core
-#   relative to repo root; must resolve to the same canonical core checkout)
+#   HOST_REF_DIR=/path/to/host-checkout sh tests/host-compat-check.sh (default
+#   ../../../tasks/mod-host-custom-ui relative to repo root; must be a Git
+#   checkout at the pinned commit)
 # Exit status: 0 only when every check passes.
 
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root" || exit 1
-expected_core_head=fc166625b962398922f52a04d3c4b5141819019b
+expected_host_head=8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f
 manifest=1.0.0/mod.json
 self_test_only=0
 
@@ -64,30 +71,32 @@ report_build_failure() {
     fail "cargo harness build failed (compiler or project error, not an environment issue); fix the build errors reported above"
 }
 
-# Extract the single core/ #[path] prefix from the harness Rust source.
-# Paths must use the real <prefix>/core/src-tauri/... layout; anchoring on
-# /core/src-tauri/ avoids a greedy /core capture that mistakes a later /core/
-# segment for the core root. Missing, non-core, non-src-tauri or mixed prefixes
-# fail as a repo-internal inconsistency.
-harness_core_prefix() {
+# Extract the single host #[path] prefix from the harness Rust source.
+# Paths must use the real <prefix>/src-tauri/src/mod_host/... layout; anchoring
+# on /src-tauri/src/mod_host/ avoids a greedy capture that mistakes a later
+# segment for the host root. Missing, non-host-layout or mixed prefixes fail as
+# a repo-internal inconsistency.
+harness_host_prefix() {
     raw=$(printf '%s\n' "$1" | sed -n 's/^[[:space:]]*#\[path[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p')
     [ -n "$raw" ] || fail "harness source declares no #[path] modules"
-    prefixes=$(printf '%s\n' "$raw" | sed -n 's|^\(.*/core\)/src-tauri/.*$|\1|p')
+    prefixes=$(printf '%s\n' "$raw" | sed -n 's|^\(.*\)/src-tauri/src/mod_host/.*$|\1|p')
     raw_count=$(printf '%s\n' "$raw" | grep -c . || true)
     prefix_count=$(printf '%s\n' "$prefixes" | grep -c . || true)
-    [ "$raw_count" = "$prefix_count" ] || fail "harness source has a #[path] outside a core/src-tauri/ tree"
+    [ "$raw_count" = "$prefix_count" ] || fail "harness source has a #[path] outside a /src-tauri/src/mod_host/ tree"
     prefix=$(printf '%s\n' "$prefixes" | sed -n '1p')
+    [ -n "$prefix" ] || fail "harness source has an empty host #[path] prefix"
     other=$(printf '%s\n' "$prefixes" | grep -vxF "$prefix" | sed -n '1p') || true
-    [ -z "$other" ] || fail "harness source mixes #[path] core prefixes: $prefix and $other"
+    [ -z "$other" ] || fail "harness source mixes #[path] host prefixes: $prefix and $other"
     printf '%s\n' "$prefix"
 }
 
-# Compare the core tree resolved from the harness #[path] prefix with the
-# canonical core checkout; drift is a repo-internal FAIL, not ENVIRONMENT FAIL.
-check_core_path_drift() {
-    resolved=$1; canonical=$2
-    [ "$resolved" = "$canonical" ] ||
-        fail "core path drift: tests/host-compat/src/main.rs #[path] prefix resolves to $resolved, but tests/host-compat-check.sh canonical core is $canonical"
+# Compare the host extraction tree resolved from the harness #[path] prefix
+# with the expected local extraction directory; drift is a repo-internal FAIL,
+# not an ENVIRONMENT FAIL.
+check_host_path_drift() {
+    resolved=$1; expected=$2
+    [ "$resolved" = "$expected" ] ||
+        fail "host extraction path drift: tests/host-compat/src/main.rs #[path] prefix resolves to $resolved, expected $expected"
 }
 
 # Validate a digest as exactly 64 lowercase hex characters; never accept empty.
@@ -182,58 +191,58 @@ $offline_out"
     printf '  ok: missing offline crate exits 1 with ENVIRONMENT FAIL and points to tests/host-compat/Cargo.toml\n'
 }
 
-self_test_harness_core_path() {
-    printf '== harness core-path parser self-test ==\n'
-    good_src='#[path = "../../../../../../core/src-tauri/src/mod_host/a.rs"] mod a;
-#[path = "../../../../../../core/src-tauri/src/mod_host/b.rs"] mod b;'
-    prefix=$(harness_core_prefix "$good_src") || fail "harness-path self-test: shared core prefix was rejected"
-    [ "$prefix" = '../../../../../../core' ] || fail "harness-path self-test: unexpected prefix [$prefix]"
-    printf '  ok: shared #[path] core prefix accepted -> %s\n' "$prefix"
-    bad_src='#[path = "../../../../../../core/src-tauri/src/mod_host/a.rs"] mod a;
-#[path = "../../../../../../../core/src-tauri/src/mod_host/b.rs"] mod b;'
+self_test_harness_host_path() {
+    printf '== harness host-path parser self-test ==\n'
+    good_src='#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/a.rs"] mod a;
+#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/b.rs"] mod b;'
+    prefix=$(harness_host_prefix "$good_src") || fail "harness-path self-test: shared host prefix was rejected"
+    [ "$prefix" = '../../../.host-compat/host-8711feb' ] || fail "harness-path self-test: unexpected prefix [$prefix]"
+    printf '  ok: shared #[path] host prefix accepted -> %s\n' "$prefix"
+    bad_src='#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/a.rs"] mod a;
+#[path = "../../../other-host/src-tauri/src/mod_host/b.rs"] mod b;'
     rc=0
-    bad_msg=$(harness_core_prefix "$bad_src" 2>&1) || rc=$?
-    [ "$rc" -ne 0 ] || fail "harness-path self-test: mixed #[path] core prefixes were accepted"
-    printf '  ok: mixed #[path] core prefixes rejected (exit %s) -> %s\n' "$rc" "${bad_msg#FAIL: }"
-    non_core_src='#[path = "../vendor/a.rs"] mod a;'
+    bad_msg=$(harness_host_prefix "$bad_src" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "harness-path self-test: mixed #[path] host prefixes were accepted"
+    printf '  ok: mixed #[path] host prefixes rejected (exit %s) -> %s\n' "$rc" "${bad_msg#FAIL: }"
+    non_host_src='#[path = "../vendor/a.rs"] mod a;'
     rc=0
-    non_core_msg=$(harness_core_prefix "$non_core_src" 2>&1) || rc=$?
-    [ "$rc" -ne 0 ] || fail "harness-path self-test: non-core #[path] was accepted"
-    printf '  ok: non-core #[path] rejected (exit %s) -> %s\n' "$rc" "${non_core_msg#FAIL: }"
-    non_layout_src='#[path = "../../../../../../core/a.rs"] mod a;'
+    non_host_msg=$(harness_host_prefix "$non_host_src" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "harness-path self-test: non-host #[path] was accepted"
+    printf '  ok: non-host #[path] rejected (exit %s) -> %s\n' "$rc" "${non_host_msg#FAIL: }"
+    non_layout_src='#[path = "../../../.host-compat/host-8711feb/a.rs"] mod a;'
     rc=0
-    non_layout_msg=$(harness_core_prefix "$non_layout_src" 2>&1) || rc=$?
-    [ "$rc" -ne 0 ] || fail "harness-path self-test: #[path] outside core/src-tauri/ was accepted"
-    printf '  ok: #[path] outside core/src-tauri/ rejected (exit %s) -> %s\n' "$rc" "${non_layout_msg#FAIL: }"
-    extra_core_src='#[path = "../../../../../../core/src-tauri/src/mod_host/core/helper.rs"] mod helper;'
-    prefix=$(harness_core_prefix "$extra_core_src") || fail "harness-path self-test: path with an extra /core/ segment was rejected"
-    [ "$prefix" = '../../../../../../core' ] || fail "harness-path self-test: extra /core/ segment misparsed, got prefix [$prefix]"
-    printf '  ok: extra /core/ segment keeps the core prefix -> %s\n' "$prefix"
+    non_layout_msg=$(harness_host_prefix "$non_layout_src" 2>&1) || rc=$?
+    [ "$rc" -ne 0 ] || fail "harness-path self-test: #[path] outside /src-tauri/src/mod_host/ was accepted"
+    printf '  ok: #[path] outside /src-tauri/src/mod_host/ rejected (exit %s) -> %s\n' "$rc" "${non_layout_msg#FAIL: }"
+    extra_src='#[path = "../../../.host-compat/host-8711feb/nested/src-tauri/src/mod_host/helper.rs"] mod helper;'
+    prefix=$(harness_host_prefix "$extra_src") || fail "harness-path self-test: path with an extra segment was rejected"
+    [ "$prefix" = '../../../.host-compat/host-8711feb/nested' ] || fail "harness-path self-test: extra segment misparsed, got prefix [$prefix]"
+    printf '  ok: extra segment keeps the host prefix -> %s\n' "$prefix"
 }
 
-self_test_core_path_drift() {
-    printf '== core path drift helper self-test ==\n'
+self_test_host_path_drift() {
+    printf '== host extraction path drift helper self-test ==\n'
     tmpdir=$(mktemp -d) || fail "drift self-test: mktemp -d failed"
-    mkdir "$tmpdir/core" "$tmpdir/other" || fail "drift self-test: cannot create temp dirs"
+    mkdir "$tmpdir/host" "$tmpdir/other" || fail "drift self-test: cannot create temp dirs"
     ok_rc=0
-    ok_msg=$(check_core_path_drift "$tmpdir/core" "$tmpdir/core" 2>&1) || ok_rc=$?
+    ok_msg=$(check_host_path_drift "$tmpdir/host" "$tmpdir/host" 2>&1) || ok_rc=$?
     drift_rc=0
-    drift_msg=$(check_core_path_drift "$tmpdir/other" "$tmpdir/core" 2>&1) || drift_rc=$?
-    rmdir "$tmpdir/core" "$tmpdir/other" "$tmpdir" || true
-    [ "$ok_rc" -eq 0 ] || fail "drift self-test: matching core path exited $ok_rc: $ok_msg"
+    drift_msg=$(check_host_path_drift "$tmpdir/other" "$tmpdir/host" 2>&1) || drift_rc=$?
+    rmdir "$tmpdir/host" "$tmpdir/other" "$tmpdir" || true
+    [ "$ok_rc" -eq 0 ] || fail "drift self-test: matching host path exited $ok_rc: $ok_msg"
     case "$ok_msg" in
-        *'FAIL:'*) fail "drift self-test: matching core path printed FAIL" ;;
+        *'FAIL:'*) fail "drift self-test: matching host path printed FAIL" ;;
     esac
-    printf '  ok: matching core path accepted (exit %s)\n' "$ok_rc"
-    [ "$drift_rc" -ne 0 ] || fail "drift self-test: core path drift was accepted"
+    printf '  ok: matching host path accepted (exit %s)\n' "$ok_rc"
+    [ "$drift_rc" -ne 0 ] || fail "drift self-test: host path drift was accepted"
     case "$drift_msg" in
-        *'FAIL: core path drift:'*) ;;
-        *) fail "drift self-test: drift did not report FAIL core path drift" ;;
+        *'FAIL: host extraction path drift:'*) ;;
+        *) fail "drift self-test: drift did not report FAIL host extraction path drift" ;;
     esac
     case "$drift_msg" in
         *'ENVIRONMENT FAIL'*) fail "drift self-test: drift was reported as an environment failure" ;;
     esac
-    printf '  ok: core path drift rejected (exit %s) -> %s\n' "$drift_rc" "${drift_msg#FAIL: }"
+    printf '  ok: host extraction path drift rejected (exit %s) -> %s\n' "$drift_rc" "${drift_msg#FAIL: }"
 }
 
 case "${1:-}" in
@@ -244,41 +253,50 @@ case "${1:-}" in
 esac
 self_test_hashes
 self_test_build_failure_classification
-self_test_harness_core_path
-self_test_core_path_drift
+self_test_harness_host_path
+self_test_host_path_drift
 [ "$self_test_only" -eq 0 ] || exit 0
 
-core_dir=${CORE_DIR:-../../../core}
-[ -d "$core_dir" ] || env_fail "core reference directory not found: $core_dir (CORE_DIR default: ../../../core relative to $root)"
-core=$(cd "$core_dir" && pwd -P) || env_fail "cannot resolve core directory: $core_dir"
-harness_core=$(cd "$root/../../../core" 2>/dev/null && pwd -P) || env_fail "harness-relative core path not found: $root/../../../core"
-[ "$core" = "$harness_core" ] || env_fail "CORE_DIR=$core_dir resolves to $core but tests/host-compat/src/main.rs #[path] includes compile from $harness_core; CORE_DIR must point to that same canonical core checkout"
-harness_src=$(cat "$root/tests/host-compat/src/main.rs") || fail "cannot read tests/host-compat/src/main.rs"
-harness_prefix=$(harness_core_prefix "$harness_src") || exit 1
-harness_path_core=$(cd "$root/tests/host-compat/src/$harness_prefix" 2>/dev/null && pwd -P) ||
-    fail "tests/host-compat/src/main.rs #[path] prefix $harness_prefix does not resolve from tests/host-compat/src"
-check_core_path_drift "$harness_path_core" "$harness_core"
-git -C "$core" rev-parse --is-inside-work-tree >/dev/null 2>&1 || env_fail "core path is not a Git checkout: $core"
-head=$(git -C "$core" rev-parse HEAD 2>/dev/null) || env_fail "cannot read core HEAD at $core"
-[ "$head" = "$expected_core_head" ] || env_fail "core HEAD is $head, expected pinned $expected_core_head (fc16662)"
+host_ref=${HOST_REF_DIR:-../../../tasks/mod-host-custom-ui}
+[ -d "$host_ref" ] || env_fail "host reference directory not found: $host_ref (HOST_REF_DIR default: ../../../tasks/mod-host-custom-ui relative to $root)"
+host=$(cd "$host_ref" && pwd -P) || env_fail "cannot resolve host reference directory: $host_ref"
+GIT_OPTIONAL_LOCKS=0 git -C "$host" rev-parse --is-inside-work-tree >/dev/null 2>&1 || env_fail "host reference path is not a Git checkout: $host"
+head=$(GIT_OPTIONAL_LOCKS=0 git -C "$host" rev-parse HEAD 2>/dev/null) || env_fail "cannot read host HEAD at $host"
+[ "$head" = "$expected_host_head" ] || env_fail "host HEAD is $head, expected pinned $expected_host_head (8711feb)"
 
-core_status() { GIT_OPTIONAL_LOCKS=0 git -C "$core" status --short; }
-schema_path="$core/src-tauri/gen/schemas/acl-manifests.json"
+host_status() { GIT_OPTIONAL_LOCKS=0 git -C "$host" status --short; }
+schema_path="$host/src-tauri/gen/schemas/acl-manifests.json"
 
-printf 'mode: cargo-harness (offline, real core Rust sources)\n'
-printf 'core: %s\n' "$core"
-printf 'core HEAD: %s (pinned match)\n' "$head"
+printf 'mode: cargo-harness (offline, real host Rust sources at pinned commit)\n'
+printf 'host reference: %s\n' "$host"
+printf 'host HEAD: %s (pinned match)\n' "$head"
 
-status_before=$(core_status)
+status_before=$(host_status)
 schema_before=$(file_hash "$schema_path")
 mod_before=$(file_hash 1.0.0/mod.json)
 sums_before=$(file_hash SHA256SUMS)
 manifest_before=$(file_hash "$manifest")
 
 printf '== package integrity: SHA256SUMS ==\n'
-LC_ALL=C sha256sum -c SHA256SUMS || fail "SHA256SUMS does not match 1.0.0/mod.json"
+LC_ALL=C sha256sum -c SHA256SUMS || fail "SHA256SUMS does not match the package files"
 [ "$(file_hash 1.0.0/mod.json)" = "$mod_before" ] ||
     fail "1.0.0/mod.json changed during the integrity check"
+
+printf '== extract read-only committed host sources at %s ==\n' "$expected_host_head"
+extract_root="$root/.host-compat/host-8711feb"
+extract_mod_dir="$extract_root/src-tauri/src/mod_host"
+mkdir -p "$extract_mod_dir" || fail "cannot create host extraction directory: $extract_mod_dir"
+for module in strict_json.rs screen.rs manifest.rs import.rs trust.rs companion.rs; do
+    GIT_OPTIONAL_LOCKS=0 git -C "$host" show "$expected_host_head:src-tauri/src/mod_host/$module" > "$extract_mod_dir/$module" ||
+        fail "cannot extract committed host source $module at $expected_host_head"
+    [ -s "$extract_mod_dir/$module" ] || fail "extracted host source $module is empty"
+done
+harness_src=$(cat "$root/tests/host-compat/src/main.rs") || fail "cannot read tests/host-compat/src/main.rs"
+harness_prefix=$(harness_host_prefix "$harness_src") || exit 1
+harness_path_host=$(cd "$root/tests/host-compat/src/$harness_prefix" 2>/dev/null && pwd -P) ||
+    fail "tests/host-compat/src/main.rs #[path] prefix $harness_prefix does not resolve from tests/host-compat/src"
+expected_extract_root=$(cd "$extract_root" && pwd -P) || fail "cannot resolve extraction directory: $extract_root"
+check_host_path_drift "$harness_path_host" "$expected_extract_root"
 
 printf '== build offline cargo harness ==\n'
 command -v cargo >/dev/null 2>&1 ||
@@ -291,10 +309,10 @@ fi
 harness="$root/.host-compat/target/debug/host-compat"
 [ -x "$harness" ] || fail "harness binary was not built at $harness"
 
-printf '== real core v4 contract checks: %s ==\n' "$manifest"
+printf '== real host v5 contract checks: %s ==\n' "$manifest"
 if ! out=$("$harness" "$manifest" 2>&1); then
     printf '%s\n' "$out"
-    fail "real core contract harness rejected $manifest"
+    fail "real host contract harness rejected $manifest"
 fi
 printf '%s\n' "$out"
 case "$out" in
@@ -302,17 +320,19 @@ case "$out" in
     *) fail "harness digest does not match sha256 of $manifest" ;;
 esac
 
-status_after=$(core_status)
+status_after=$(host_status)
 schema_after=$(file_hash "$schema_path")
+head_after=$(GIT_OPTIONAL_LOCKS=0 git -C "$host" rev-parse HEAD 2>/dev/null) || head_after=''
 mod_after=$(file_hash 1.0.0/mod.json)
 sums_after=$(file_hash SHA256SUMS)
 manifest_after=$(file_hash "$manifest")
-[ "$status_after" = "$status_before" ] || fail "core git status changed during the run"
-[ "$schema_after" = "$schema_before" ] || fail "core acl-manifests.json changed during the run"
+[ "$status_after" = "$status_before" ] || fail "host git status changed during the run"
+[ "$schema_after" = "$schema_before" ] || fail "host acl-manifests.json changed during the run"
+[ "$head_after" = "$head" ] || fail "host HEAD changed during the run"
 [ "$mod_after" = "$mod_before" ] || fail "1.0.0/mod.json bytes changed during the run"
 [ "$sums_after" = "$sums_before" ] || fail "SHA256SUMS bytes changed during the run"
 [ "$manifest_after" = "$manifest_before" ] || fail "$manifest bytes changed during the run"
 printf '== read-only and byte-immutability checks ==\n'
-printf '  ok: core status --short unchanged; acl-manifests.json sha256 %s unchanged\n' "$schema_before"
+printf '  ok: host git status --short unchanged; host acl-manifests.json sha256 %s unchanged\n' "$schema_before"
 printf '  ok: 1.0.0/mod.json and SHA256SUMS bytes unchanged\n'
-printf 'OK: %s matches the real core v4 contract (mode: cargo-harness)\n' "$manifest"
+printf 'OK: %s matches the real host v5 contract (mode: cargo-harness, host %s)\n' "$manifest" "$head"

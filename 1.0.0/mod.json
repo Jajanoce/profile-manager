@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "kind": "screens",
   "id": "modora.profile-manager",
   "version": "1.0.0",
@@ -100,6 +100,31 @@
       "edit",
       "delete",
       "select"
+    ]
+  },
+  "ui": {
+    "entry": "ui/index.html",
+    "files": [
+      {
+        "path": "ui/app.js",
+        "sha256": "8bbec83641088b614aec22ccae56e3fa06ccdd0cd2a1eea885bab1d70241019f",
+        "bytes": 76237
+      },
+      {
+        "path": "ui/index.html",
+        "sha256": "55deab6089110f1730c84863d2af359c579b6a231a267740b90ae01a41d4d7db",
+        "bytes": 1620
+      },
+      {
+        "path": "ui/logic.js",
+        "sha256": "d83c6cf459cc90295f869b7adbc4a0952fcdacac0354d50c3d74bea1a10872ae",
+        "bytes": 15500
+      },
+      {
+        "path": "ui/styles.css",
+        "sha256": "973e79ba67a5e30b76e72ed4925254a8ee6b840380e40c22ec6d5c24612a0e32",
+        "bytes": 26117
+      }
     ]
   }
 }

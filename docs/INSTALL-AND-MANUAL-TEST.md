@@ -1,23 +1,33 @@
 # Install and manual test guide — Profile Manager
 
-Documentation based on `investigaciones/003-profile-manager-y-extension-de-mod-host.md`
-and read-only inspection of `core/develop` at `fc16662` (`core@fc16662`). **No
-desktop UI step here was executed by this repository**: `tests/package-validate.sh`
+Documentation based on the task specification and read-only inspection of the
+host reference at `8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f`
+(`tasks/mod-host-custom-ui`, branch `feat/mod-host-custom-ui`). **No desktop UI
+step here was executed by this repository**: `node --test
+tests/ui-logic.test.mjs` exercises the pure UI logic, `tests/package-validate.sh`
 is structural and `tests/host-compat-check.sh` is an offline contract harness;
-neither installs, approves, activates or applies a profile. Every "Expected"
-line states code/design behavior, not an observed result.
+none of them installs, approves, activates, applies a profile or runs the
+full UI runtime. Every "Expected" line states code/design/spec behavior, not an
+observed result.
 
-Package `1.0.0/mod.json`: v4 `screens`, id `modora.profile-manager`, version
-`1.0.0`, host API `1.0.0..1.0.0`, capabilities `ui.screens` and
-`companion.profile`. Keep it byte-identical; its SHA-256 is
-`527a327981cf45768e52df10c104c3915baf6331fa09c7c7b5edfc1b775e1c8a`, the value
-in `SHA256SUMS`.
+Package `1.0.0/mod.json`: schemaVersion 5 `screens`, id
+`modora.profile-manager`, version `1.0.0`, host API `1.0.0..1.0.0`,
+capabilities `ui.screens` and `companion.profile`, plus the required `ui`
+block (`entry: "ui/index.html"` and every file under `1.0.0/ui/**` with
+lowercase SHA-256 and exact bytes). Its manifest SHA-256 is the digest recorded
+for `1.0.0/mod.json` in `SHA256SUMS`; `SHA256SUMS` covers the manifest and all
+UI files. Keep the package bytes and `1.0.0/ui/**` byte-identical to the
+approved package; run `sh tests/ui-manifest-sync.sh --check` after edits and
+`--write` to regenerate the deterministic `ui.files`/`SHA256SUMS` after an
+intentional UI change.
 
 ## 1. Prerequisites
 
-- Desktop Modora build with `core/develop` >= `fc16662` (v4 screens + companion).
-- Isolated Modora profile; `1.0.0/mod.json` unmodified (reformatting changes the
-  digest).
+- Desktop Modora host build at commit
+  `8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f` (v5 manifest parser,
+  `modora-mod://` UI protocol, `modora-mod-ui` v1 postMessage bridge).
+- Isolated Modora profile; `1.0.0/mod.json`, `1.0.0/ui/**` and `SHA256SUMS`
+  unmodified (reformatting changes the manifest digest).
 - **Settings → Developer** (heading **Developer Tools**), section **MODS**:
   enable **Enable Mods administration** (*"Shows the experimental Mods settings
   for this profile."*); **Mods** then appears in Settings navigation. Stored
@@ -40,168 +50,235 @@ in `SHA256SUMS`.
 3. **Inspect package** preview must show `modora.profile-manager`, **Version**
    `1.0.0`, **Capabilities** `ui.screens, companion.profile`, **Exclusive
    capability** `No`, and **Integrity of the exact bytes you approved** with
-   digest `527a3279…1b775e1c8a`. Inspecting changes no state.
+   the manifest digest from `SHA256SUMS`. Inspecting changes no state.
 4. **Approve and install**. Expected card: `v1.0.0`, kind `screens`, **Inactive**,
    **Source** `local-import`, **Approval** `local`, same digest. Installing
    without approval gives `E_TRUST` (*"Approve this exact package before
    installing or updating it."*).
 5. Activate explicitly: click the **Mod activation** switch (**Inactive** →
    **Active**). Before it, the card shows *"Activate this mod to open its
-   screen."*; after it, the **Screen** section appears. Activating alone does
-   not create or apply a profile.
+   screen."*; after it, for this v5 package with `ui.entry`, the **Open Screen
+   →** button appears. Clicking it opens the mod UI route with the package's
+   iframe (`sandbox="allow-scripts"`) served read-only by `modora-mod://` under
+   the strict CSP. Activating alone does not create or apply a profile.
 
-## 3. Profiles screen, drafts and explicit apply
+## 3. Own UI and host protocol
 
-Open **Screen**: screen title **Profiles**, empty list `No records yet.`. Row
-label is `display-name` or the record id (`r1`, …) when empty. Fields (id /
-label): `display-name`/Name, `character-brief`/Personality, `voice-id`/Voice,
-`avatar-id`/Avatar, `idle-set`/Idle, `thinking-clip`/Thinking,
-`gesture-set`/Gesture, `photo-poses`/Photo poses, `enabled`/Enabled. String and
-text fields show `{used} / {max} bytes`.
+The UI is served from `1.0.0/ui/**` through the host's read-only v5 protocol
+(`modora-mod://localhost/<mod_id>/<version>/<ui-relative-path>` or the Windows
+form `http://modora-mod.localhost/...`). Every response carries the strict CSP:
+`default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'`.
+The UI must not use inline scripts, `eval`, `fetch`, XHR or external network
+resources; all JS and CSS belong in files under `1.0.0/ui/` listed in
+`ui.files`.
 
-- **New** seeds the editor from manifest defaults (not saved records or global
-  preferences). **Cancel** writes nothing; **Save** creates a record (`r1`, …)
-  with non-empty text fields plus `enabled` (required boolean, default false,
-  always stored). Clearing a text field on **Edit** omits it (stays unset, not
-  reset to defaults/globals). Save/Edit/Select never change the applied
-  projection; **Apply** is separate.
-- Row actions: **Edit**, **Select** (stores selection, shows **Selected**),
-  **Delete** (`Delete {label}?` → **Cancel**/**Confirm delete**).
-- **Companion projection**: *"Apply the selected record to the companion, or
-  clear the active profile."*; **Not applied**/**Applied**; **Apply** needs a
-  selection; **Clear projection** clears the applied profile without deleting
-  records. Another mod's ownership prompts *"{owner} owns the active companion
-  projection. Replace it?"* → **Confirm takeover**.
-- `enabled` is stored but is not a `companion` role; core@fc16662 has no special
-  handling of that field id (not found in fc16662) and it does not gate Apply or
-  activation.
+The iframe uses the `modora-mod-ui` v1 postMessage bridge. Supported methods:
+`records.load`, `records.create`, `records.edit`, `records.delete`,
+`records.select`, `companion.view`, `companion.apply`, `companion.clear`,
+`theme.get`, `catalog.voices`, `catalog.avatars`, `catalog.animations`,
+`catalog.poses`, `ui.close`, `ui.reload`. Record/companion writes carry
+`expectedRevision`. The host pushes `theme.changed`. Errors surfaced with clear
+messages include `E_TAKEOVER` (companion takeover is only available from Mod
+Host Settings), `E_OWNER` (the projection belongs to another mod), revision
+conflicts and validation errors.
 
-**Not implemented / not found in fc16662:** `idle-set`, `gesture-set` and
-`photo-poses` are `id-set` fields, and the Rust backend (`screen.rs`) supports
-`id-set`, but the core@fc16662 frontend renders no `id-set` control:
-`ScreenRecordForm.svelte` implements boolean, integer, string, enum and text
-only, and `ModSettingsForm.svelte` renders only mod `settings`
-(boolean/integer/string/enum). **Idle**, **Gesture** and **Photo poses** show
-labels without inputs; Save omits them, so the snapshot stores them unset
-(`null`). Host/resolver accept `[]` and id arrays (`[]`/unset contribute no
-animation or pose, no warning), but entering ids or explicit `[]` in the desktop
-UI is not available at fc16662.
+Expected UI structure and states:
+
+- Master-detail layout filling the iframe viewport. Left column (about
+  280–300 px, independent scroll): profile search, **+ New profile**, clean
+  profile list; one click selects and opens that profile; discrete **Selected**
+  and **Active on companion** badges; no three crowded action buttons per row.
+- Right area (independent scroll): profile header with name, **Enabled** toggle,
+  **Save**, **Cancel** and **Delete** (with clear confirmation). Below it a
+  clean **Companion projection** bar with **Apply to companion** and **Clear
+  projection**, and a clear status for applied, free, or owned by another mod.
+- Three clean tabs:
+  1. **General**: `display-name`, `enabled`, `character-brief` (wide textarea
+     with byte counter `N / 4096 bytes`).
+  2. **Voice & Avatar**: real selectors populated from `catalog.voices` and
+     `catalog.avatars`; empty voice means text-only and must be selectable; if
+     a saved ID is absent from the catalog, or the catalog arrives empty, keep
+     an editable fallback so the value is not lost.
+  3. **Animations & Poses**: `thinking-clip` selector from `catalog.animations`
+     category `thinking`; chips/multi-selection with quick filter for
+     `idle-set` (`idle`), `gesture-set` (`gesture`) and `photo-poses`
+     (`catalog.poses`). Catalog items can be added/removed; valid manual IDs are
+     allowed. On **Save**, any typed ID in an `id-set` field is included
+     automatically if valid; an invalid typed ID blocks saving with a clear
+     validation error.
+- Theme: request `theme.get` at start and listen for `theme.changed`; use the
+  SEÑAL / V3 tokens sent by the host, with clean fallback variables when a
+  token is missing. Light and dark modes must both be clean.
+- Clean states: no profiles, creating a new profile, unsaved changes,
+  validation errors, revision conflict (`expectedRevision`), and back/close
+  action via `ui.close`.
+
+Host-level screen data rules still apply: the screen id is `profiles`, title
+`Profiles`, maxRecords 50, fields `display-name`/Name, `character-brief`/
+Personality, `voice-id`/Voice, `avatar-id`/Avatar, `idle-set`/Idle,
+`thinking-clip`/Thinking, `gesture-set`/Gesture, `photo-poses`/Photo poses,
+`enabled`/Enabled; empty string defaults for scalar text and `[]` for id-set
+fields. **New** seeds from manifest defaults, **Cancel** writes nothing,
+**Save** creates/edits a record, **Delete** asks for confirmation, and
+Save/Edit/Select never change the applied projection; **Apply** is separate.
 
 ## 4. Manual edge-case tests
 
 ### 4.1 Draft create, edit, cancel
-1. **New**: Name/Personality/Voice/Avatar/Thinking empty, Enabled unchecked,
-   byte hints `0 / 48 bytes`, `0 / 4096 bytes`, …; Idle/Gesture/Photo poses
-   label-only (gap above). **Cancel**: no record appears. **New**, fill Name
-   `Aki`, Personality `Calm and concise`, tick Enabled, **Save**: row `Aki`
-   appears (empty Name shows `r1`), **Not applied**.
-2. **Edit** `Aki` → Name `Aki Two`, clear Personality, **Save**: row `Aki Two`;
-   the cleared field is omitted, not reset to a default/global.
 
-### 4.2 Explicit activation and apply
-1. **Select** `Aki Two`: row shows **Selected**, status stays **Not applied**
-   (Select/Edit/Save never auto-apply). **Apply**: status **Applied**.
-2. **Clear projection**: status **Not applied**, base behavior; record remains.
+1. Open **Open Screen →** for the active mod, then **+ New profile**: General
+   fields empty, Enabled unchecked, byte counter `0 / 4096 bytes`. **Cancel**:
+   no record appears.
+2. **+ New profile**, fill Name `Aki`, Personality `Calm and concise`, tick
+   Enabled, **Save**: the profile appears in the left list and is selectable;
+   the companion status is still not applied/free unless applied explicitly.
+3. Open that profile, rename it to `Aki Two`, clear Personality, **Save**: the
+   left list updates to `Aki Two`.
+
+### 4.2 Companion projection and ownership
+
+1. Select `Aki Two`, click **Apply to companion**: status shows applied; the
+   left row can show **Active on companion**.
+2. **Clear projection**: status shows free/not applied; the record remains.
+3. If another mod owns the active projection, the status shows it belongs to
+   another mod. **companion.clear** must surface `E_OWNER` (the bridge refuses
+   to clear another owner's projection); takeover is only available from Mod
+   Host **Settings**, and `companion.apply` with takeover from this UI answers
+   `E_TAKEOVER`.
 
 ### 4.3 Eight companion roles including 3D avatar
+
 `1.0.0/mod.json` maps all eight: `name`←`display-name`, `personality`←
 `character-brief`, `voice`←`voice-id`, `avatar`←`avatar-id`,
 `animations.idle`←`idle-set`, `animations.thinking`←`thinking-clip`,
 `animations.gesture`←`gesture-set`, `poses`←`photo-poses`.
+
 1. Save/Select/Apply with `display-name` `Aki`, `character-brief` `Calm and
-   concise`, a Voice id from the active TTS provider, and `avatar-id` an existing
-   VRM gallery id (e.g. `default-vita`); send a message. Expected: prompt uses
-   `Aki`/`Calm and concise`; the profile avatar overlays the gallery model
-   without changing gallery selection; matching voice is used. Blank
-   `display-name` leaves the projected name unset; blank `character-brief`
-   omits the character layer (base rules only).
-2. Set `avatar-id` to an unknown id (`no-such-avatar`), Save/Select/Apply and
-   open the chat/avatar view: **"The profile avatar is missing. The base model
-   stays visible."**; base model remains. Blank Avatar keeps the base model with
-   no warning.
+   concise`, a Voice id from `catalog.voices`, and `avatar-id` an existing VRM
+   gallery id from `catalog.avatars`; send a message. Expected: prompt uses
+   `Aki`/`Calm and concise`; profile avatar overlays the gallery model without
+   changing gallery selection; matching voice is used. Blank `display-name`
+   leaves projected name unset; blank `character-brief` omits the character
+   layer (base rules only).
+2. Set `avatar-id` to an unknown id (`no-such-avatar`), Save/Select/Apply, open
+   the chat/avatar view: **"The profile avatar is missing. The base model stays
+   visible."**; base model remains. Blank Avatar keeps base model with no
+   warning.
 3. Animations/poses: exact catalog ids resolve; unavailable ids are dropped with
    **"Some profile animations are unavailable and were skipped."** or **"Some
    profile poses are unavailable and were skipped."** Idle excludes one-shot
    emotes; Gesture uses only LLM-enabled non-idle clips; empty/unset contributes
-   nothing, no warning. Due to the id-set UI gap, `idle-set`/`gesture-set`/
-   `photo-poses` can only be tested unset through the desktop UI.
+   nothing, no warning.
 
 ### 4.4 Blank voice vs missing voice (`voice-id`)
-1. Leave Voice empty, Save/Select/Apply (TTS enabled/configured), send a
-   message: text-only reply, **no warning/hint**; no global voice fallback.
+
+1. Leave Voice empty (select the empty/text-only option), Save/Select/Apply
+   (TTS enabled/configured), send a message: text-only reply, **no
+   warning/hint**; no global voice fallback.
 2. Set Voice to an id not in the active provider catalog (`missing-voice`),
    Save/Select/Apply, send a message: text-only reply plus hint **"The profile
    voice is unavailable. Replies will use text only."** at turn start; no
    fallback to the global voice (no TTS options are built, no speech starts).
+3. If a saved Voice or Avatar ID is absent from its catalog (or the catalog is
+   empty), the UI keeps an editable fallback containing that ID instead of
+   losing it.
 
-### 4.5 Empty animation sets `[]` (`idle-set`, `gesture-set`, `photo-poses`)
-Expected host/resolver: `[]` is an explicit empty set handled like unset — no
-profile idle/gesture/poses, no warning; photo mode stays available with no
-profile poses (pose catalog replaced). **UI limitation:** core@fc16662 cannot
-enter or clear `id-set` values, so UI saves omit them (unset `null`). The `[]`
-path exists in the host/resolver but cannot be driven from the desktop UI at
-fc16662 (not implemented / not found in fc16662); only core host tests cover
-it, not executed here.
+### 4.5 Empty animation and pose sets (`idle-set`, `gesture-set`, `photo-poses`)
+
+1. In **Animations & Poses**, add catalog items or valid manual IDs to each
+   `id-set` field; remove them with the chip controls. Try a quick filter in
+   each field.
+2. Type a valid manual ID in a field and click **Save** without pressing add:
+   the ID is included automatically. Type an invalid ID and click **Save**:
+   saving is blocked with a clear validation error and the stored record is
+   unchanged.
+3. Save/apply explicit empty sets or unset sets: host/resolver treats `[]`
+   like unset for projection (no profile idle/gesture/poses, no warning); photo
+   mode stays available with no profile poses (pose catalog replaced). Empty
+   and unset contribute nothing.
 
 ### 4.6 Change with a turn in progress (turn boundary)
+
 1. Apply profile A, send a message, wait until the reply streams.
-2. While it streams, select record B and click **Apply**: **Pending apply**
-   appears; the in-progress reply keeps A (one immutable snapshot at turn
-   start). **Clear projection** shows **Pending clear**; newest pending wins.
-3. Reply ends: host commits at the last active turn end; status **Applied**;
+2. While it streams, select record B and click **Apply to companion**: the
+   host reports pending apply; the in-progress reply keeps A (one immutable
+   snapshot at turn start). **Clear projection** shows pending clear; newest
+   pending wins.
+3. Reply ends: host commits at the last active turn end; status shows applied;
    next turn uses B. Pending choices live only in host memory.
 
 ### 4.7 Restart restores the last applied profile
-1. Apply B, wait for **Applied** (not **Pending apply**), exit Modora normally
-   (clean shutdown), relaunch the same profile, open **Settings → Mods** →
-   **Screen**.
-2. Expected: mod still **Active**; **Companion projection** **Applied** using
+
+1. Apply B, wait for applied status (not pending), exit Modora normally (clean
+   shutdown), relaunch the same profile, open the mod UI.
+2. Expected: mod still **Active**; companion projection shows applied using
    B's roles. Restore is revalidated on read/startup and needs the mod active
-   with valid package, approval and both capabilities; a queued pending apply is
-   never restored.
+   with valid package, approval and both capabilities; a queued pending apply
+   is never restored.
 
 ### 4.8 Deactivation
-1. With a profile **Applied** and mod **Active**, click **Mod activation**
+
+1. With a profile applied and mod **Active**, click **Mod activation**
    (**Active** → **Inactive**).
 2. Expected: the mod's applied snapshot is cleared; card shows **Inactive** and
    *"Activate this mod to open its screen."*; companion returns to base
-   behavior. Stored records survive; reactivating shows **Not applied** and
-   needs Select/Apply again.
+   behavior. Stored records survive; reactivating shows not applied and needs
+   Select/Apply again.
 
 ### 4.9 Safe mode
+
 1. Quit and relaunch with `--mod-safe-mode` (also automatic after 2+ unclean
    starts until a clean shutdown).
-2. Expected: applied snapshot cleared at open; card shows **Inactive** (requested
-   activation preserved); clicking the activation switch answers **"The Mod Host
-   is in safe mode. Refresh the list to confirm the current state."**
-   (`E_SAFE_MODE`, which also refuses screen/companion mutations); companion
-   runs base behavior with no roles and no snapshot warning.
+2. Expected: applied snapshot cleared at open; card shows **Inactive**
+   (requested activation preserved); clicking the activation switch answers
+   **"The Mod Host is in safe mode. Refresh the list to confirm the current
+   state."** (`E_SAFE_MODE`, which also refuses screen/companion mutations);
+   companion runs base behavior with no roles and no snapshot warning.
 3. Restart without the flag and exit cleanly: Active returns, profile does not
    (snapshot cleared); Select/Apply again.
 
 ### 4.10 Restore mismatch
-1. Apply a profile, confirm **Applied**, exit Modora.
+
+1. Apply a profile, confirm applied, exit Modora.
 2. While closed, edit `<app-data>/mods/v1/companion/snapshot.json`:
    `owner.digest` → another 64-char hex value (wrong digest), or corrupt the file
    with invalid JSON. Leave the installed package untouched.
-3. Relaunch, open **Settings → Mods** → **Screen**. Expected: **Not applied**
-   with **"The saved companion profile could not be restored. Base app behavior
-   is active."** for wrong digest (`E_SNAPSHOT_STALE`, snapshot cleared) or
-   **"The saved companion profile could not be read. Base app behavior is
-   active."** for corrupt JSON (unreadable file left as is). The stale warning
-   stays visible until the next explicit change. (Altering
+3. Relaunch, open the mod UI. Expected: not applied with **"The saved companion
+   profile could not be restored. Base app behavior is active."** for wrong
+   digest (`E_SNAPSHOT_STALE`, snapshot cleared) or **"The saved companion
+   profile could not be read. Base app behavior is active."** for corrupt JSON
+   (unreadable file left as is). The stale warning stays visible until the next
+   explicit change. (Altering
    `<app-data>/mods/v1/packages/modora.profile-manager/1.0.0/mod.json` instead
    marks the mod **Disabled** with the bytes-changed message.)
 
-## Sources (core@fc16662, read-only)
+## Sources (host@8711febb, read-only)
 
-- `mods/profile-manager/main/1.0.0/mod.json:1-105` (id, version, fields, labels, defaults, 8 `companion` mappings, `id-set` declarations); digest matches `mods/profile-manager/main/SHA256SUMS:1`.
-- `core/src/routes/app/settings/mods/+page.svelte:46,253-277,279-315,332-375,381-401`; `core/src/routes/app/settings/developer/+page.svelte:268-278`; `core/src/routes/app/settings/+layout.svelte:25-26`; `core/src/lib/stores/mods-developer-mode.svelte.ts:3-25`; `core/src/lib/db/storage-inventory.ts:14` — gates, labels, activation, nav, storage key.
-- `core/src/lib/components/mod-host/ImportDialog.svelte:43-77`; `core/src/lib/components/mod-host/ScreenPanel.svelte:224-289`; `core/src/lib/components/mod-host/ScreenRecordForm.svelte:56-111`; `core/src/lib/components/mod-host/ModSettingsForm.svelte:46-63` — import/preview, screen actions/labels, field types (no `id-set` in either form; `ModSettingsForm` renders `settings` only), byte hint.
-- `core/src/lib/components/mod-host/CompanionProjectionControls.svelte:25-28,89-122`; `core/messages/en.json:10-24,71-104` — projection UI/statuses/takeover/warnings and exact English texts.
-- `core/src/lib/services/mod-host/screens.ts:28-31,50-51,96-111,172-192`; `core/src-tauri/src/mod_host/records.rs:207-275`; `core/src-tauri/src/mod_host/screen.rs:131-147,354-377` — row fallback, cleared-field omission, optional id-set, warning mapping, CRUD, draft defaults, id-set bounds.
-- `core/src-tauri/src/mod_host/host.rs:48,556-591,704-755,1082-1225,1234-1285,1326-1395,1455-1469,1828-1900,2180-2206` — safe mode, boundary commit, apply/clear, restore warnings, activation/deactivation, snapshot roles.
-- `core/src-tauri/src/lib.rs:21-24,150`; `core/src-tauri/src/mod_host/runtime.rs:1151-1175,1266-1295,1960-1962,6795-6825`; `core/src-tauri/src/mod_host/store.rs:23-24,139-145,373-375` — safe-mode flag, window gates, app-data paths, no-auto-apply test.
-- `core/src/lib/services/tts/companion-voice.ts:69-78,113-139,177-190`; `core/src/lib/services/chat/companion-chat.ts:203-234,347-356,522-532,550-554`; `core/src/lib/services/chat/companion-turn-snapshot.ts:25-59`; `core/src/lib/ai/prompt-builder.ts:229-235,378-382` — voice states, turn snapshot/hints/no speech, persona/name/personality layering.
-- `core/src/lib/services/animation-projection.ts:26-62,65-100`; `core/src/lib/components/vrm/VrmModel.svelte:276-300`; `core/src/lib/components/photomode/PhotoModeDock.svelte:99-114`; `core/src/lib/services/avatar-projection.ts:27-64`; `core/src/lib/stores/vrm.svelte.ts:36-53,218-228`; `core/src/lib/components/vrm/Scene.svelte:75-98` — asset roles, empty/unset, avatar resolution/base fallback, warnings.
-- `core/src/lib/stores/mod-host.svelte.ts:49-69`; `core/src/routes/app/+page.svelte:221`; `core/src/lib/stores/companion-projection.ts:70-85` — companion projection read at mount/restart.
+- `src-tauri/src/mod_host/manifest.rs` — v5 manifest parser, `UiSpec`/`UiFile`
+  validation (entry `.html` under `ui/`, allowed lowercase extensions, sorted
+  unique files, lowercase SHA-256 hex, exact bytes, 64 files, 2 MiB/file, 8 MiB
+  total, 492-key budget).
+- `src-tauri/src/mod_host/import.rs` — `Candidate::read` and
+  `verify_ui_bundle` (declared file lengths/digests, no symlinks, no undeclared
+  files/directories under `ui/`).
+- `src-tauri/src/mod_host/ui_protocol.rs` — read-only `modora-mod` protocol,
+  URL mapping, strict CSP and response headers.
+- `src/lib/services/mod-host/ui-bridge.ts`,
+  `src/lib/services/mod-host/ui-bridge-deps.ts` — `modora-mod-ui` v1 methods,
+  theme/catalog wiring, `theme.changed`, `E_TAKEOVER`/`E_OWNER` and revision
+  checks.
+- `src/routes/app/settings/mods/+page.svelte`,
+  `src/routes/app/settings/mods/screen-entry.ts`,
+  `src/routes/app/settings/mods/[id]/+page.svelte` — **Open Screen →** route
+  and sandboxed iframe with Back/Reload bar.
+- `messages/en.json` — exact host error/status/warning texts.
+- `src-tauri/src/mod_host/host.rs`, `records.rs`, `screen.rs`, `companion.rs`,
+  `runtime.rs`, `store.rs` — safe mode, record/selection CRUD, companion
+  apply/clear, restore warnings, activation/deactivation, snapshot roles.
+- `src/lib/services/tts/companion-voice.ts`,
+  `src/lib/services/chat/companion-chat.ts`,
+  `src/lib/services/chat/companion-turn-snapshot.ts`,
+  `src/lib/ai/prompt-builder.ts`,
+  `src/lib/services/animation-projection.ts`,
+  `src/lib/services/avatar-projection.ts` — voice/animation/avatar/pose
+  projection and warnings.

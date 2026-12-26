@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "kind": "screens",
   "id": "modora.profile-manager",
   "version": "1.0.0",
@@ -101,6 +101,21 @@
       "edit",
       "delete",
       "select"
+    ]
+  },
+  "ui": {
+    "entry": "ui/index.html",
+    "files": [
+      {
+        "path": "ui/index.html",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bytes": 100
+      },
+      {
+        "path": "ui/app.js",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "bytes": 50
+      }
     ]
   }
 }

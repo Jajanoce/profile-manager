@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Profile Manager</title>
+	<link rel="stylesheet" href="styles.css">
+	<script src="logic.js" defer></script>
+	<script src="app.js" defer></script>
+</head>
+<body>
+	<div class="app-shell" id="app">
+		<aside class="sidebar" aria-label="Profiles">
+			<div class="sidebar-head">
+				<div class="brand-row">
+					<div class="brand-text">
+						<p class="eyebrow">Modora</p>
+						<h1 class="sidebar-title">Profile Manager</h1>
+					</div>
+					<button type="button" class="btn btn-quiet btn-small" id="close-btn" title="Back to Mods">Back</button>
+				</div>
+				<div class="sidebar-tools">
+					<label class="search-field" for="profile-search">
+						<span class="sr-only">Search profiles</span>
+						<input type="search" id="profile-search" class="input search-input" placeholder="Search profiles" autocomplete="off" spellcheck="false">
+					</label>
+					<button type="button" class="btn btn-signal btn-block" id="new-btn">
+						<span class="btn-plus" aria-hidden="true">+</span>
+						<span>New profile</span>
+					</button>
+				</div>
+			</div>
+			<div class="sidebar-list" id="profile-list" aria-label="Profile list"></div>
+			<div class="sidebar-foot" id="sidebar-foot"></div>
+		</aside>
+		<main class="detail" id="detail">
+			<div class="detail-root" id="detail-root"></div>
+		</main>
+	</div>
+	<div class="dialog-layer" id="dialog-layer" hidden></div>
+	<div class="toast-layer" id="toast-layer" aria-live="polite" aria-atomic="false"></div>
+</body>
+</html>

@@ -1,27 +1,32 @@
 //! Offline compatibility harness for the Profile Manager package.
-//! Compiles these six REAL read-only core modules VERBATIM (no copies):
+//! Compiles these six REAL read-only host modules VERBATIM (no copies) from
+//! the pinned host commit 8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f of
+//! `../../../tasks/mod-host-custom-ui`, extracted by tests/host-compat-check.sh
+//! into the gitignored `.host-compat/host-8711feb/` directory:
 //! `strict_json`, `screen`, `manifest`, `import`, `trust`, `companion`.
-//! It runs the host's own v4 parser, candidate reader, Screen/Field rules and
-//! Companion snapshot serialization/validation against the package manifest.
+//! It runs the host's own v5 parser, candidate reader, Screen/Field rules,
+//! verified `ui/` bundle file check (declared bytes and SHA-256, no symlinks
+//! or undeclared files) and Companion snapshot validation against 1.0.0/mod.json.
 //!
-//! NOT compiled: core `mod_host/host.rs` (it pulls in the wider Tauri/process/
-//! record host stack). `build_companion_snapshot`/`role_value` (host.rs
-//! ~2180-2206) are MANUALLY MIRRORED below to build the all-default snapshot;
-//! a regression in those host.rs functions would NOT fail this harness. The
-//! real `companion.rs` still serializes/parses/validates the resulting snapshot.
+//! NOT compiled: host `mod_host/host.rs` (it pulls in the wider Tauri/process/
+//! record host stack). `build_companion_snapshot`/`role_value` are MANUALLY
+//! MIRRORED below to build the all-default snapshot; a regression in those
+//! host.rs functions would NOT fail this harness. The real `companion.rs`
+//! still serializes/parses/validates the resulting snapshot, and the real
+//! `ui_protocol.rs`/`ui-bridge.ts` serving/runtime layer is not compiled here.
 
 #![allow(dead_code)]
 
-// Real core modules compiled verbatim from ../../../core relative to the repo
-// root (../../../../../../core from tests/host-compat/src), read-only. The
-// shell check parses these #[path] prefixes and fails on drift from its
-// canonical ../../../core path.
-#[path = "../../../../../../core/src-tauri/src/mod_host/strict_json.rs"] mod strict_json;
-#[path = "../../../../../../core/src-tauri/src/mod_host/screen.rs"] mod screen;
-#[path = "../../../../../../core/src-tauri/src/mod_host/manifest.rs"] mod manifest;
-#[path = "../../../../../../core/src-tauri/src/mod_host/import.rs"] mod import;
-#[path = "../../../../../../core/src-tauri/src/mod_host/trust.rs"] mod trust;
-#[path = "../../../../../../core/src-tauri/src/mod_host/companion.rs"] mod companion;
+// Real host modules extracted verbatim at the pinned host commit into the
+// gitignored `.host-compat/host-8711feb` directory (../../../ relative to
+// tests/host-compat/src). tests/host-compat-check.sh parses these #[path]
+// prefixes and fails if they drift from the expected extraction root.
+#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/strict_json.rs"] mod strict_json;
+#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/screen.rs"] mod screen;
+#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/manifest.rs"] mod manifest;
+#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/import.rs"] mod import;
+#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/trust.rs"] mod trust;
+#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/companion.rs"] mod companion;
 
 use companion::{AppliedSnapshot, RoleValue, SnapshotOwner, SnapshotSource};
 use import::Candidate;
@@ -46,9 +51,11 @@ fn main() {
     let original = std::fs::read(path)
         .unwrap_or_else(|error| fail(&format!("cannot read {}: {error}", path.display())));
 
-    // Real host import entry point: bounded read + validate_candidate + SHA-256.
+    // Real host import entry point: bounded read + validate_candidate +
+    // verify_ui_bundle (ui file lengths, SHA-256, symlinks, undeclared files)
+    // + package digest.
     let candidate = Candidate::read(path)
-        .unwrap_or_else(|code| fail(&format!("core host rejected {}: {code}", path.display())));
+        .unwrap_or_else(|code| fail(&format!("host rejected {}: {code}", path.display())));
     check(candidate.bytes == original, "candidate bytes differ from file bytes");
     check(candidate.manifest.kind() == ModKind::Screens, "manifest kind is not screens");
     check(candidate.manifest.id() == "modora.profile-manager", "unexpected manifest id");
@@ -62,15 +69,31 @@ fn main() {
 
     let document: Value = serde_json::from_slice(&original)
         .unwrap_or_else(|error| fail(&format!("re-parse manifest JSON: {error}")));
-    check(document.get("schemaVersion") == Some(&json!(4)), "schemaVersion must be 4");
+    check(document.get("schemaVersion") == Some(&json!(5)), "schemaVersion must be 5");
     check(document.get("kind") == Some(&json!("screens")), "kind must be screens");
     check(
         document.get("hostApi") == Some(&json!({"min": "1.0.0", "max": "1.0.0"})),
         "hostApi must be exactly {min: 1.0.0, max: 1.0.0}",
     );
-    println!("  ok: core strict_json + manifest v4 parser accepts the exact package bytes");
-    println!("  ok: schemaVersion=4, kind=screens, id=modora.profile-manager, version=1.0.0");
+    println!("  ok: host strict_json + manifest v5 parser accepts the exact package bytes");
+    println!("  ok: schemaVersion=5, kind=screens, id=modora.profile-manager, version=1.0.0");
     println!("  ok: hostApi is exactly 1.0.0..1.0.0 and capabilities are exactly [ui.screens, companion.profile]");
+
+    let ui = candidate.ui.as_ref()
+        .unwrap_or_else(|| fail("v5 ui bundle was not verified by the host"));
+    check(screens.ui().is_some(), "parsed ScreensManifest must expose the validated ui spec");
+    check(ui.spec.entry == "ui/index.html", "ui.entry must be ui/index.html");
+    check(!ui.spec.files.is_empty() && ui.spec.files.len() <= manifest::UI_MAX_FILES,
+        "ui.files count must be within the host limit");
+    check(ui.files.len() == ui.spec.files.len(), "verified ui file count differs from declaration");
+    for (verified, declared) in ui.files.iter().zip(&ui.spec.files) {
+        check(verified.relative == declared.path, "verified ui file path differs from declaration");
+        check(verified.size == declared.bytes, "verified ui file size differs from declaration");
+        check(declared.sha256.len() == 64 && declared.sha256.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+            "declared ui sha256 must be 64 lowercase hex characters");
+    }
+    println!("  ok: host import::verify_ui_bundle verified {} declared ui file(s) including entry {}",
+        ui.files.len(), ui.spec.entry);
 
     let companion = screens.companion.as_ref()
         .unwrap_or_else(|| fail("companion declaration is missing"));
@@ -118,11 +141,11 @@ fn main() {
     }
     println!("  ok: empty defaults (name/personality/voice/avatar/thinking \"\", idle/gesture/poses []) are declared and accepted by real Field::accepts");
 
-    // MANUAL MIRROR (not compiled host.rs code) of core host.rs
-    // build_companion_snapshot/role_value (~2180-2206): blank scalar -> unset
-    // (None), id-set array -> Some(IdSet). host.rs cannot be compiled in this
-    // offline harness because it depends on the Tauri/process/record host
-    // stack; therefore a host.rs regression here is NOT detected. The real
+    // MANUAL MIRROR (not compiled host.rs code) of host.rs
+    // build_companion_snapshot/role_value: blank scalar -> unset (None),
+    // id-set array -> Some(IdSet). host.rs cannot be compiled in this offline
+    // harness because it depends on the Tauri/process/record host stack;
+    // therefore a host.rs regression here is NOT detected. The real
     // companion.rs serializer/parser/validator checks the resulting roles below.
     let mut roles: BTreeMap<CompanionRole, Option<RoleValue>> = BTreeMap::new();
     for (role, field_id) in &companion.roles {

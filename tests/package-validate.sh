@@ -2,9 +2,11 @@
 # Structural validation for the Profile Manager 1.0.0 package.
 #
 # This is not a functional test and it is not a build. It checks:
-#   1. the package bytes match SHA256SUMS (1.0.0/mod.json);
-#   2. 1.0.0/mod.json has the v4 screens + companion declaration shape;
-#   3. every negative fixture in tests/fixtures/ is rejected for its documented
+#   1. the package bytes match SHA256SUMS (1.0.0/mod.json and 1.0.0/ui/**);
+#   2. 1.0.0/mod.json has the v5 screens + companion + ui declaration shape;
+#   3. 1.0.0/ui/** and the manifest ui block plus SHA256SUMS have no drift
+#      (tests/ui-manifest-sync.sh --check), and the helper's drift self-tests;
+#   4. every negative fixture in tests/fixtures/ is rejected for its documented
 #      reason (the schema fixtures through the manifest checker and the
 #      altered-hash pair through SHA-256 verification).
 #
@@ -38,7 +40,7 @@ import unicodedata
 
 MAX_BYTES = 64 * 1024
 MAX_DEPTH = 8
-MAX_KEYS = 297
+MAX_KEYS = 492
 MAX_STRING_BYTES = 2 * 1024
 MAX_FIELDS = 32
 MAX_RECORDS = 1000
@@ -48,7 +50,10 @@ MAX_ACTIONS = 4
 MAX_ID_SET_ITEMS = 64
 MAX_ID_SET_ITEM_BYTES = 64
 MAX_SETTING_STRING_BYTES = 2048
-EXPECTED_SCHEMA = 4
+MAX_UI_FILES = 64
+MAX_UI_FILE_BYTES = 2 * 1024 * 1024
+MAX_UI_TOTAL_BYTES = 8 * 1024 * 1024
+EXPECTED_SCHEMA = 5
 EXPECTED_KIND = "screens"
 EXPECTED_ID = "modora.profile-manager"
 EXPECTED_VERSION = "1.0.0"
@@ -76,6 +81,7 @@ ROLE_FIELD_TYPES = {
     "animations.gesture": ("id-set",),
     "poses": ("id-set",),
 }
+UI_EXTENSIONS = ("html", "css", "js", "svg", "png", "webp", "woff2", "json")
 SEMVER = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
     r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
@@ -549,6 +555,110 @@ def validate_companion(companion, declared):
         used[field_id] = role
 
 
+def validate_ui(ui):
+    if not isinstance(ui, dict):
+        reject("ui", "ui must be an object with entry and files")
+    check_keys(ui, {"entry", "files"}, {"entry", "files"}, "ui")
+    entry = ui["entry"]
+    if not isinstance(entry, str):
+        reject("ui-entry", "ui.entry: expected string")
+    normalize_ui_path(entry, "ui.entry")
+    if not entry.endswith(".html"):
+        reject(
+            "ui-entry",
+            "ui.entry: expected a lowercase .html path under ui/, got %r" % entry,
+        )
+    files = ui["files"]
+    if not isinstance(files, list):
+        reject("ui-files", "ui.files: expected array")
+    if not (1 <= len(files) <= MAX_UI_FILES):
+        reject("ui-files", "ui.files: expected 1..=%d files" % MAX_UI_FILES)
+    seen = set()
+    total = 0
+    has_entry = False
+    for index, raw_file in enumerate(files):
+        where = "ui.files[%d]" % index
+        if not isinstance(raw_file, dict):
+            reject("ui-file", "%s: expected object" % where)
+        check_keys(raw_file, {"path", "sha256", "bytes"}, {"path", "sha256", "bytes"}, where)
+        path = raw_file["path"]
+        if not isinstance(path, str):
+            reject("ui-path", "%s.path: expected string" % where)
+        normalize_ui_path(path, where + ".path")
+        folded = "".join(
+            chr(ord(ch) + 32) if "A" <= ch <= "Z" else ch for ch in path
+        )
+        if folded in seen:
+            reject("ui-file", "%s.path: duplicate ui path %r" % (where, path))
+        seen.add(folded)
+        digest = raw_file["sha256"]
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in digest)
+        ):
+            reject(
+                "ui-sha256",
+                "%s.sha256: expected 64 lowercase hex characters" % where,
+            )
+        size = raw_file["bytes"]
+        if type(size) is not int or not (0 <= size <= 2 ** 64 - 1):
+            reject("ui-bytes", "%s.bytes: expected a non-negative 64-bit integer" % where)
+        if size > MAX_UI_FILE_BYTES:
+            reject(
+                "ui-bytes",
+                "%s.bytes: file size %d exceeds %d"
+                % (where, size, MAX_UI_FILE_BYTES),
+            )
+        total += size
+        if total > MAX_UI_TOTAL_BYTES:
+            reject(
+                "ui-bytes",
+                "ui.files: total declared bytes exceed %d" % MAX_UI_TOTAL_BYTES,
+            )
+        if path == entry:
+            has_entry = True
+    if not has_entry:
+        reject("ui-entry", "ui.entry %r is not listed in ui.files" % entry)
+
+
+def normalize_ui_path(path, where):
+    if path == "" or any(ch in path for ch in ("\\", "\0", ":")):
+        reject(
+            "ui-path",
+            "%s: %r is not a normalized relative path under ui/" % (where, path),
+        )
+    if path.startswith("/") or path.endswith("/"):
+        reject(
+            "ui-path",
+            "%s: %r is not a normalized relative path under ui/" % (where, path),
+        )
+    segments = path.split("/")
+    if segments[0] != "ui" or len(segments) < 2:
+        reject("ui-path", "%s: %r must start with ui/" % (where, path))
+    for segment in segments[1:]:
+        if (
+            segment == ""
+            or segment == "."
+            or segment == ".."
+            or any(unicodedata.category(ch) == "Cc" for ch in segment)
+        ):
+            reject("ui-path", "%s: %r contains an unsafe path segment" % (where, path))
+    name = segments[-1]
+    if "." not in name:
+        reject(
+            "ui-path",
+            "%s: %r has no allowed lowercase extension" % (where, path),
+        )
+    stem, extension = name.rsplit(".", 1)
+    if not stem or extension not in UI_EXTENSIONS:
+        reject(
+            "ui-path",
+            "%s: %r has no allowed lowercase extension" % (where, path),
+        )
+    return path
+
+
 def validate_manifest(document):
     if not isinstance(document, dict):
         reject("schema", "manifest root must be a JSON object")
@@ -562,6 +672,7 @@ def validate_manifest(document):
         "settings",
         "companion",
         "screen",
+        "ui",
     }
     root_required = root_allowed - {"companion"}
     check_keys(document, root_allowed, root_required, "manifest")
@@ -628,6 +739,7 @@ def validate_manifest(document):
     if "companion" not in document:
         reject("companion", "companion object with all eight roles is required")
     validate_companion(document["companion"], declared)
+    validate_ui(document["ui"])
 
 
 def describe(path, error):
@@ -645,6 +757,18 @@ FIXTURES = [
     ("deep-nesting.json", "depth"),
     ("too-many-keys.json", "keys"),
     ("string-too-long.json", "string-size"),
+    ("missing-ui.json", "schema"),
+    ("ui-entry-not-html.json", "ui-entry"),
+    ("ui-entry-outside-ui.json", "ui-path"),
+    ("ui-entry-not-listed.json", "ui-entry"),
+    ("ui-uppercase-sha256.json", "ui-sha256"),
+    ("ui-bytes-file-limit.json", "ui-bytes"),
+    ("ui-bytes-total-limit.json", "ui-bytes"),
+    ("ui-bytes-not-integer.json", "ui-bytes"),
+    ("ui-path-traversal.json", "ui-path"),
+    ("ui-forbidden-extension.json", "ui-path"),
+    ("ui-duplicate-case-path.json", "ui-file"),
+    ("ui-unknown-key.json", "schema"),
 ]
 
 
@@ -655,7 +779,7 @@ def run_manifest(path):
     except Reject as error:
         sys.stderr.write(describe(path, error) + "\n")
         return False
-    print("  ok: %s matches the v4 screens + companion contract" % path)
+    print("  ok: %s matches the v5 screens + companion + ui contract" % path)
     return True
 
 
@@ -708,7 +832,7 @@ def run_size_limit():
         )
         return False
     print(
-        "  ok: %d-byte manifest (exact 64 KiB boundary) matches the v4 contract"
+        "  ok: %d-byte manifest (exact 64 KiB boundary) matches the v5 contract"
         % len(boundary)
     )
     try:
@@ -761,9 +885,19 @@ fi
 printf '== byte integrity: SHA256SUMS ==\n'
 LC_ALL=C sha256sum -c SHA256SUMS || fail "the package bytes do not match SHA256SUMS"
 
+printf '== ui manifest sync self-tests (temp copy) ==\n'
+if ! sh tests/ui-manifest-sync.sh --self-test; then
+    fail "ui-manifest-sync self-tests failed"
+fi
+
+printf '== ui bundle and SHA256SUMS sync: 1.0.0/ui/** ==\n'
+if ! sh tests/ui-manifest-sync.sh --check; then
+    fail "1.0.0/ui/** does not match 1.0.0/mod.json ui block and SHA256SUMS"
+fi
+
 printf '== manifest shape: 1.0.0/mod.json ==\n'
 if ! python3 -c "$VALIDATOR" --manifest 1.0.0/mod.json; then
-    fail "1.0.0/mod.json does not have the expected v4 screens shape"
+    fail "1.0.0/mod.json does not have the expected v5 screens + companion + ui shape"
 fi
 
 printf '== negative fixtures (each must be rejected) ==\n'
@@ -791,4 +925,4 @@ case "$out" in
         ;;
 esac
 
-printf 'OK: package bytes, v4 manifest shape, 64 KiB limit and all negative fixtures are consistent\n'
+printf 'OK: package bytes, v5 manifest shape, ui sync, 64 KiB limit and all negative fixtures are consistent\n'
