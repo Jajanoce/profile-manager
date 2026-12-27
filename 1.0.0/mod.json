@@ -93,6 +93,85 @@
         "required": true,
         "type": "boolean",
         "default": false
+      },
+      {
+        "id": "companion-name",
+        "label": "Companion name",
+        "type": "string",
+        "maxLength": 255,
+        "default": ""
+      },
+      {
+        "id": "notes",
+        "label": "Notes",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "personality",
+        "label": "Personality",
+        "type": "text",
+        "maxLength": 8192,
+        "default": ""
+      },
+      {
+        "id": "system-prompt",
+        "label": "System prompt",
+        "type": "text",
+        "maxLength": 8192,
+        "default": ""
+      },
+      {
+        "id": "tts-provider",
+        "label": "TTS provider",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "tts-model",
+        "label": "TTS model",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "tts-voice",
+        "label": "TTS voice",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "avatar-ref",
+        "label": "Companion avatar",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "idle-pool",
+        "label": "Idle pool",
+        "type": "id-set",
+        "maxItems": 64,
+        "maxItemLength": 64,
+        "default": []
+      },
+      {
+        "id": "thinking-id",
+        "label": "Thinking clip",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "enabled-emotes",
+        "label": "Emotes",
+        "type": "id-set",
+        "maxItems": 64,
+        "maxItemLength": 64,
+        "default": []
       }
     ],
     "actions": [
@@ -107,23 +186,23 @@
     "files": [
       {
         "path": "ui/app.js",
-        "sha256": "70b1da71cace72fbee102d5bbaf180517bbbebe1dd08080a484bf1a5ae12c045",
-        "bytes": 81601
+        "sha256": "fcb63c744171c9c133662e9088897aed155233da2ccba8fcbcb88696c172213b",
+        "bytes": 53363
       },
       {
         "path": "ui/index.html",
-        "sha256": "60898b9a194097475c95a08e530d1d13a5a831b94afe082a9a42ff0aad8f87c0",
-        "bytes": 1512
+        "sha256": "c34c2c3da2ba8bc0144927dd86645a54eba00613b47a657c2f9acbe3b72676f6",
+        "bytes": 1555
       },
       {
         "path": "ui/logic.js",
-        "sha256": "2cd26ecd273efeebdf26f51a871de27e2eaee8c2dce6c7d3a157becb8fe3116f",
-        "bytes": 15888
+        "sha256": "c1826b25acd9bda809c563cb3a07df00fb6cc3fca00cb8d0a53c70b54039e5af",
+        "bytes": 39826
       },
       {
         "path": "ui/styles.css",
-        "sha256": "2e24954ce0bcba26db23b16b4caf605dc383857ae20c0b22a968ea31174ef3a2",
-        "bytes": 28752
+        "sha256": "51db45f023d93d97c64fed13f4399e133a01f459e08191d44c021939fce701f5",
+        "bytes": 13228
       }
     ]
   }

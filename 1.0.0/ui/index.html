@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark" data-view="identity" data-state="standby">
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,31 +9,34 @@
 	<script src="app.js" defer></script>
 </head>
 <body>
-	<div class="app-shell" id="app">
-		<header class="app-header" id="app-header"></header>
-		<div class="workspace">
-			<aside class="sidebar panel" aria-label="Profiles">
-				<div class="sidebar-head">
-					<div class="panel-head">
-						<span class="panel-eyebrow" id="profiles-count">PROFILES</span>
-						<button type="button" class="btn btn-signal btn-small" id="new-btn">
-							<span class="btn-plus" aria-hidden="true">+</span><span>New</span>
-						</button>
+	<div class="screen">
+		<div class="mod">
+			<header class="head" id="app-header"></header>
+			<div class="strip" id="standby-strip">
+				<b>Standby</b>
+				<span id="strip-text">Manual change detected in Modora Settings. Your saved profiles were not modified.</span>
+			</div>
+			<div class="work">
+				<aside class="panel" aria-label="Profiles">
+					<div class="side-head">
+						<span class="eyebrow" id="profiles-count">Profiles (0)</span>
+						<button type="button" class="btn btn-sm btn-primary" id="new-btn">+ New</button>
 					</div>
-					<label class="search-field" for="profile-search">
+					<label class="search" for="profile-search">
 						<span class="sr-only">Search profiles</span>
-						<input type="search" id="profile-search" class="input search-input" placeholder="Search profiles..." autocomplete="off" spellcheck="false">
+						<input type="search" id="profile-search" placeholder="Search profiles…" autocomplete="off" spellcheck="false">
 					</label>
-				</div>
-				<div class="sidebar-list" id="profile-list" aria-label="Profile list"></div>
-				<div class="sidebar-foot" id="sidebar-foot"></div>
-			</aside>
-			<main class="detail panel" id="detail">
-				<div class="detail-root" id="detail-root"></div>
-			</main>
+					<div class="plist" id="profile-list" role="listbox" aria-label="Profile list"></div>
+					<div class="side-foot" id="sidebar-foot">
+						<span>0 profiles</span><span>50 max</span>
+					</div>
+				</aside>
+				<main class="panel" id="detail">
+					<div class="detail-root" id="detail-root"></div>
+				</main>
+			</div>
 		</div>
 	</div>
 	<div class="dialog-layer" id="dialog-layer" hidden></div>
-	<div class="toast-layer" id="toast-layer" aria-live="polite" aria-atomic="false"></div>
 </body>
 </html>

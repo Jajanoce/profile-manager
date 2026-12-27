@@ -79,15 +79,52 @@ sha256sum -c SHA256SUMS
 
 ## UI contract
 
-The own UI under `1.0.0/ui/` is served by the host's v5 read-only UI protocol.
-It uses the `modora-mod-ui` v1 postMessage bridge (`records.load`,
+The own UI under `1.0.0/ui/` is the SEÑAL / V3 Profile Manager screen. It does
+not draw the host top bar. The page heading is `Profile Manager · <selected
+profile>` with an Active badge or `Standby — No active profile`. There is no
+"Mod screen · Profiles" eyebrow and no summary block above the sidebar footer.
+
+It uses the `modora-mod-ui` v1 postMessage bridge: `records.load`,
 `records.create`, `records.edit`, `records.delete`, `records.select`,
-`companion.view`, `companion.apply`, `companion.clear`, `theme.get`,
-`catalog.voices`, `catalog.avatars`, `catalog.animations`, `catalog.poses`,
-`ui.close`, `ui.reload`), handles `theme.changed`, and surfaces host errors
-including `E_TAKEOVER`, `E_OWNER`, revision conflicts and validation errors.
-Writes use `expectedRevision`. No install, approval, activation, profile
-application or UI runtime is executed by the offline checks in this repository.
+`settings.get`, `settings.catalog`, `settings.apply`, `settings.standby`,
+`theme.get`, `ui.reload`, plus `theme.changed`, `settings.changed` and
+`standby.changed`. Clicking a profile only selects it. **Activate** sends
+`settings.apply` with the six profile blocks. **Save profile** writes the
+record and does not apply it. **Deactivate** clears the mod's active-profile
+id, shows Standby, and does not edit or create a record, call `companion.clear`,
+or change current Modora settings. `settings.standby` is read-only; there is
+no bridge method that puts the host into standby.
+
+The active-profile id is not a record field. The screen tries
+`localStorage` key `modora.profile-manager.active-profile` (`{ id, explicit }`
+where `explicit` is `active` or `standby`), guarded with try/catch. The host
+iframe is `sandbox="allow-scripts"` (opaque origin), so that write throws and
+the screen degrades. An explicit stored standby is kept. If storage is empty or
+unavailable, Activate is re-derived by matching `settings.get` to exactly one
+saved profile when the host reports active and not standby/manualOverride. An
+explicit Deactivate may not survive Reload when storage throws. A host `standby.standby` or `manualOverride` always clears the active
+id and shows "Manual change detected in Modora Settings. Your saved profiles
+were not modified." Saved profiles are not overwritten.
+
+Record fields keep the original nine (`display-name`, `character-brief`,
+`voice-id`, `avatar-id`, `idle-set`, `thinking-clip`, `gesture-set`,
+`photo-poses`, `enabled`) and add eleven optional empty-default fields
+(`companion-name`, `notes`, `personality`, `system-prompt`, `tts-provider`,
+`tts-model`, `tts-voice`, `avatar-ref`, `idle-pool`, `thinking-id`,
+`enabled-emotes`). Missing new fields migrate from the old ones:
+`display-name` → `companion-name`, `character-brief` → `personality`,
+`voice-id` → `tts-voice`, `avatar-id` → `avatar-ref`, `idle-set` → `idle-pool`,
+`thinking-clip` → `thinking-id`, `gesture-set` → `enabled-emotes`. A present
+new field, including empty, is not overwritten. `photo-poses` and `enabled`
+are preserved and are not part of `settings.apply`. The eight companion role
+mappings stay on the original fields so the host contract is unchanged; this
+screen does not call `companion.apply`.
+
+Avatar thumbnails use `<img src=previewUrl>` and fall back to the VRM
+silhouette when `previewUrl` is null or the image errors (CSP `img-src` is
+`'self' data:`). Idle and emote lists cap at 64. Unchecking the last idle is
+refused. No install, approval, activation, profile application or UI runtime
+is executed by the offline checks in this repository.
 See [docs/INSTALL-AND-MANUAL-TEST.md](docs/INSTALL-AND-MANUAL-TEST.md) for the
 manual test guide.
 

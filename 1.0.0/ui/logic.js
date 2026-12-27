@@ -55,6 +55,8 @@
 		E_METHOD: 'The request method is not supported by the Mod Host.',
 		E_PARAMS: 'The request parameters were rejected by the Mod Host.',
 		E_INTERNAL: 'The Mod Host reported an internal error.',
+		E_PERMISSION: 'This mod is not allowed to change companion profile settings.',
+		E_PROFILE_INVALID: 'The profile settings were rejected. Check the companion name, avatar, voice and animations.',
 		UNKNOWN: 'The Mod Host rejected the request.',
 	};
 
@@ -409,6 +411,553 @@
 		return ERROR_MESSAGES.UNKNOWN;
 	}
 
+	var NEW_RECORD_FIELDS = [
+		'companion-name', 'notes', 'personality', 'system-prompt',
+		'tts-provider', 'tts-model', 'tts-voice', 'avatar-ref',
+		'idle-pool', 'thinking-id', 'enabled-emotes',
+	];
+	var PROFILE_EDIT_FIELDS = ['display-name'].concat(NEW_RECORD_FIELDS);
+	var APPLY_LIMITS = {
+		companionName: 255,
+		text: 8192,
+		id: 2048,
+		idlePool: 64,
+		enabledEmotes: 64,
+	};
+	var RECORD_STRING_LIMITS = {
+		'display-name': 48,
+		'companion-name': 255,
+		notes: 2048,
+		'tts-provider': 2048,
+		'tts-model': 2048,
+		'tts-voice': 2048,
+		'avatar-ref': 2048,
+		'thinking-id': 2048,
+		'voice-id': 64,
+		'avatar-id': 64,
+		'thinking-clip': 64,
+	};
+	var RECORD_TEXT_LIMITS = {
+		personality: 8192,
+		'system-prompt': 8192,
+		'character-brief': 4096,
+	};
+	var RECORD_ID_SET_LIMITS = {
+		'idle-pool': { maxItems: 64, maxItemLength: 64 },
+		'enabled-emotes': { maxItems: 64, maxItemLength: 64 },
+		'idle-set': { maxItems: 64, maxItemLength: 32 },
+		'gesture-set': { maxItems: 64, maxItemLength: 32 },
+		'photo-poses': { maxItems: 64, maxItemLength: 32 },
+	};
+	var ACTIVE_STORAGE_KEY = 'modora.profile-manager.active-profile';
+	var MANUAL_STRIP_MESSAGE = 'Manual change detected in Modora Settings. Your saved profiles were not modified.';
+	var CONTROL_EXCEPT_TEXT = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
+	var CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/;
+
+	function copyStringList(value) {
+		if (!Array.isArray(value)) return [];
+		return value.filter(function (item) { return typeof item === 'string'; }).slice();
+	}
+
+	function stringOrEmpty(value) {
+		return typeof value === 'string' ? value : '';
+	}
+
+	function hasOwn(object, key) {
+		return !!object && Object.prototype.hasOwnProperty.call(object, key);
+	}
+
+	function migrateRecordValues(values) {
+		var source = values && typeof values === 'object' ? values : {};
+		var next = {};
+		STRING_FIELDS.forEach(function (fieldId) {
+			next[fieldId] = stringOrEmpty(source[fieldId]);
+		});
+		ID_SET_FIELDS.forEach(function (fieldId) {
+			next[fieldId] = copyStringList(source[fieldId]);
+		});
+		next.enabled = source.enabled === true;
+		next['companion-name'] = hasOwn(source, 'companion-name') ? stringOrEmpty(source['companion-name']) : next['display-name'];
+		next.notes = hasOwn(source, 'notes') ? stringOrEmpty(source.notes) : '';
+		next.personality = hasOwn(source, 'personality') ? stringOrEmpty(source.personality) : next['character-brief'];
+		next['system-prompt'] = hasOwn(source, 'system-prompt') ? stringOrEmpty(source['system-prompt']) : '';
+		next['tts-provider'] = hasOwn(source, 'tts-provider') ? stringOrEmpty(source['tts-provider']) : '';
+		next['tts-model'] = hasOwn(source, 'tts-model') ? stringOrEmpty(source['tts-model']) : '';
+		next['tts-voice'] = hasOwn(source, 'tts-voice') ? stringOrEmpty(source['tts-voice']) : next['voice-id'];
+		next['avatar-ref'] = hasOwn(source, 'avatar-ref') ? stringOrEmpty(source['avatar-ref']) : next['avatar-id'];
+		next['idle-pool'] = hasOwn(source, 'idle-pool') ? copyStringList(source['idle-pool']) : next['idle-set'].slice();
+		next['thinking-id'] = hasOwn(source, 'thinking-id') ? stringOrEmpty(source['thinking-id']) : next['thinking-clip'];
+		next['enabled-emotes'] = hasOwn(source, 'enabled-emotes') ? copyStringList(source['enabled-emotes']) : next['gesture-set'].slice();
+		return next;
+	};
+
+	function fitsBytes(value, maxBytes) {
+		return typeof value === 'string' && utf8ByteLength(value) <= maxBytes;
+	}
+
+	function mirrorScalar(nextValue, previous, maxBytes) {
+		if (fitsBytes(nextValue, maxBytes)) return nextValue;
+		if (fitsBytes(previous, maxBytes)) return previous;
+		return '';
+	}
+
+	function mirrorIdSet(items, bounds) {
+		var out = [];
+		copyStringList(items).forEach(function (item) {
+			if (out.length >= bounds.maxItems) return;
+			if (idSetItemError(item, bounds) !== null) return;
+			if (out.indexOf(item) !== -1) return;
+			out.push(item);
+		});
+		return out;
+	}
+
+	function prepareProfileRecord(draft) {
+		var source = migrateRecordValues(draft);
+		var errors = {};
+		Object.keys(RECORD_STRING_LIMITS).forEach(function (fieldId) {
+			if (!hasOwn(source, fieldId)) return;
+			if (fieldId === 'voice-id' || fieldId === 'avatar-id' || fieldId === 'thinking-clip') return;
+			var limit = RECORD_STRING_LIMITS[fieldId];
+			if (!fitsBytes(source[fieldId], limit)) {
+				errors[fieldId] = fieldId + ' is too long (' + utf8ByteLength(source[fieldId]) + ' / ' + limit + ' bytes).';
+			}
+		});
+		Object.keys(RECORD_TEXT_LIMITS).forEach(function (fieldId) {
+			if (fieldId === 'character-brief') return;
+			var textLimit = RECORD_TEXT_LIMITS[fieldId];
+			if (!fitsBytes(source[fieldId], textLimit)) {
+				errors[fieldId] = fieldId + ' is too long (' + utf8ByteLength(source[fieldId]) + ' / ' + textLimit + ' bytes).';
+			}
+		});
+		['idle-pool', 'enabled-emotes'].forEach(function (fieldId) {
+			var issue = validateIdSet(source[fieldId], RECORD_ID_SET_LIMITS[fieldId]);
+			if (issue) errors[fieldId] = issue.message;
+		});
+		if (Object.keys(errors).length > 0) return { ok: false, errors: errors, values: null };
+
+		var values = {};
+		values['display-name'] = source['display-name'];
+		values['companion-name'] = source['companion-name'];
+		values.notes = source.notes;
+		values.personality = source.personality;
+		values['system-prompt'] = source['system-prompt'];
+		values['tts-provider'] = source['tts-provider'];
+		values['tts-model'] = source['tts-model'];
+		values['tts-voice'] = source['tts-voice'];
+		values['avatar-ref'] = source['avatar-ref'];
+		values['idle-pool'] = source['idle-pool'].slice();
+		values['thinking-id'] = source['thinking-id'];
+		values['enabled-emotes'] = source['enabled-emotes'].slice();
+		values['character-brief'] = mirrorScalar(source.personality, source['character-brief'], RECORD_TEXT_LIMITS['character-brief']);
+		values['voice-id'] = mirrorScalar(source['tts-voice'], source['voice-id'], RECORD_STRING_LIMITS['voice-id']);
+		values['avatar-id'] = mirrorScalar(source['avatar-ref'], source['avatar-id'], RECORD_STRING_LIMITS['avatar-id']);
+		values['idle-set'] = mirrorIdSet(source['idle-pool'], RECORD_ID_SET_LIMITS['idle-set']);
+		values['thinking-clip'] = mirrorScalar(source['thinking-id'], source['thinking-clip'], RECORD_STRING_LIMITS['thinking-clip']);
+		values['gesture-set'] = mirrorIdSet(source['enabled-emotes'], RECORD_ID_SET_LIMITS['gesture-set']);
+		values['photo-poses'] = mirrorIdSet(source['photo-poses'], RECORD_ID_SET_LIMITS['photo-poses']);
+		values.enabled = source.enabled === true;
+		return { ok: true, errors: {}, values: values };
+	}
+
+	function selectProfile(session, recordId) {
+		var current = session && typeof session === 'object' ? session : {};
+		return {
+			selectedId: recordId,
+			activeId: current.activeId == null ? null : current.activeId,
+			activated: false,
+			recordsMutation: null,
+			companionClear: false,
+		};
+	}
+
+	function indexCatalog(catalog) {
+		var source = catalog && typeof catalog === 'object' ? catalog : {};
+		var animations = source.animations && typeof source.animations === 'object' ? source.animations : {};
+		function ids(list) {
+			var out = [];
+			if (!Array.isArray(list)) return out;
+			list.forEach(function (entry) {
+				var id = entry && typeof entry === 'object' ? entry.id : entry;
+				if (typeof id === 'string' && id.length > 0 && out.indexOf(id) === -1) out.push(id);
+			});
+			return out;
+		}
+		return {
+			avatarIds: ids(source.avatars),
+			ttsProviderIds: ids(source.ttsProviders),
+			idleIds: ids(animations.idleCandidates),
+			thinkingIds: ids(animations.thinkingOptions),
+			emoteIds: ids(animations.emotes),
+		};
+	}
+
+	function isApplyText(value) {
+		return typeof value === 'string' && !CONTROL_EXCEPT_TEXT.test(value);
+	}
+
+	function normalizeThinking(value) {
+		if (value == null) return null;
+		if (typeof value !== 'string') return { error: 'Thinking animation id must be a string or null' };
+		var trimmed = value.trim();
+		if (CONTROL_CHARS.test(trimmed)) return { error: 'Thinking animation id is invalid' };
+		if (trimmed === '' || trimmed.toLowerCase() === 'none') return null;
+		if (trimmed.length > APPLY_LIMITS.id) return { error: 'Thinking animation id is too long' };
+		return trimmed;
+	}
+
+	function normalizeIdList(items, label, max, catalogIds) {
+		if (!Array.isArray(items)) return { error: label + ' must be a list' };
+		if (items.length > max) return { error: label + ' supports at most 64 items' };
+		var out = [];
+		var seen = {};
+		for (var index = 0; index < items.length; index += 1) {
+			var item = items[index];
+			if (typeof item !== 'string') return { error: label + ' entries must be strings' };
+			var id = item.trim();
+			if (id === '') return { error: label + ' entries must not be empty' };
+			if (id.length > APPLY_LIMITS.id) return { error: 'Animation id is too long' };
+			if (CONTROL_CHARS.test(id)) return { error: 'Invalid animation id: ' + id };
+			if (seen[id]) return { error: 'Duplicate animation id: ' + id };
+			seen[id] = true;
+			if (catalogIds.indexOf(id) === -1) return { error: 'Unknown animation id: ' + id };
+			out.push(id);
+		}
+		return { value: out };
+	}
+
+	function buildSettingsApplyPayload(profile, catalog) {
+		var input = profile && typeof profile === 'object' ? profile : {};
+		var index = indexCatalog(catalog);
+		var errors = {};
+		var companionName = typeof input.companionName === 'string' ? input.companionName.trim() : '';
+		if (companionName === '') errors.companionName = 'Companion name is required';
+		else if (companionName.length > APPLY_LIMITS.companionName) errors.companionName = 'Companion name is too long';
+		else if (!isApplyText(companionName)) errors.companionName = 'Companion name contains invalid characters';
+
+		var personality = typeof input.personality === 'string' ? input.personality : '';
+		if (typeof input.personality !== 'string') errors.personality = 'Personality must be a string';
+		else if (personality.length > APPLY_LIMITS.text) errors.personality = 'Personality is too long';
+		else if (!isApplyText(personality)) errors.personality = 'Personality contains invalid characters';
+
+		var systemPrompt = typeof input.systemPrompt === 'string' ? input.systemPrompt : '';
+		if (typeof input.systemPrompt !== 'string') errors.systemPrompt = 'System prompt must be a string';
+		else if (systemPrompt.length > APPLY_LIMITS.text) errors.systemPrompt = 'System prompt is too long';
+		else if (!isApplyText(systemPrompt)) errors.systemPrompt = 'System prompt contains invalid characters';
+
+		var avatarId = typeof input.avatarId === 'string' ? input.avatarId.trim() : '';
+		if (avatarId === '') errors.avatarId = 'Avatar id is required';
+		else if (avatarId.length > APPLY_LIMITS.id) errors.avatarId = 'Avatar id is too long';
+		else if (CONTROL_CHARS.test(avatarId)) errors.avatarId = 'Avatar id is invalid';
+		else if (index.avatarIds.indexOf(avatarId) === -1) errors.avatarId = 'Unknown avatar id: ' + avatarId;
+
+		var tts = input.tts && typeof input.tts === 'object' ? input.tts : {};
+		var providerRaw = typeof tts.providerId === 'string' ? tts.providerId.trim() : '';
+		var providerId = providerRaw.toLowerCase() === 'none' ? '' : providerRaw;
+		if (providerRaw.length > APPLY_LIMITS.id) errors.providerId = 'TTS provider id is too long';
+		else if (CONTROL_CHARS.test(providerRaw)) errors.providerId = 'TTS provider id is invalid';
+		else if (providerId !== '' && index.ttsProviderIds.indexOf(providerId) === -1) {
+			errors.providerId = 'Unknown TTS provider id: ' + providerRaw;
+		}
+		var model = typeof tts.model === 'string' ? tts.model.trim() : '';
+		var voiceId = typeof tts.voiceId === 'string' ? tts.voiceId.trim() : '';
+		if (providerId === '') {
+			model = '';
+			voiceId = '';
+		} else {
+			if (model.length > APPLY_LIMITS.id) errors.model = 'TTS model is too long';
+			else if (CONTROL_CHARS.test(model)) errors.model = 'TTS model is invalid';
+			if (voiceId.length > APPLY_LIMITS.id) errors.voiceId = 'TTS voice id is too long';
+			else if (CONTROL_CHARS.test(voiceId)) errors.voiceId = 'TTS voice id is invalid';
+		}
+
+		var animations = input.animations && typeof input.animations === 'object' ? input.animations : {};
+		var idle = normalizeIdList(animations.idlePool, 'idlePool', APPLY_LIMITS.idlePool, index.idleIds);
+		if (idle.error) errors.idlePool = idle.error;
+		var emotes = normalizeIdList(animations.enabledEmotes, 'enabledEmotes', APPLY_LIMITS.enabledEmotes, index.emoteIds);
+		if (emotes.error) errors.enabledEmotes = emotes.error;
+		var thinking = normalizeThinking(animations.thinkingId);
+		var thinkingId = null;
+		if (thinking && typeof thinking === 'object' && thinking.error) errors.thinkingId = thinking.error;
+		else {
+			thinkingId = thinking;
+			if (thinkingId !== null && index.thinkingIds.indexOf(thinkingId) === -1) {
+				errors.thinkingId = 'Unknown animation id: ' + thinkingId;
+			}
+		}
+
+		if (Object.keys(errors).length > 0) return { ok: false, errors: errors, payload: null };
+		return {
+			ok: true,
+			errors: {},
+			payload: {
+				companionName: companionName,
+				personality: personality,
+				systemPrompt: systemPrompt,
+				avatarId: avatarId,
+				tts: { providerId: providerId, model: model, voiceId: voiceId },
+				animations: {
+					idlePool: idle.value,
+					thinkingId: thinkingId,
+					enabledEmotes: emotes.value,
+				},
+			},
+		};
+	}
+
+	function profileFromDraft(draft) {
+		var values = migrateRecordValues(draft);
+		return {
+			companionName: values['companion-name'],
+			personality: values.personality,
+			systemPrompt: values['system-prompt'],
+			avatarId: values['avatar-ref'],
+			tts: {
+				providerId: values['tts-provider'],
+				model: values['tts-model'],
+				voiceId: values['tts-voice'],
+			},
+			animations: {
+				idlePool: values['idle-pool'].slice(),
+				thinkingId: values['thinking-id'],
+				enabledEmotes: values['enabled-emotes'].slice(),
+			},
+		};
+	}
+
+	function activateProfile(session, recordId, profile, catalog) {
+		var current = session && typeof session === 'object' ? session : {};
+		var built = buildSettingsApplyPayload(profile, catalog);
+		if (!built.ok) {
+			return {
+				ok: false,
+				errors: built.errors,
+				payload: null,
+				session: {
+					selectedId: current.selectedId == null ? null : current.selectedId,
+					activeId: current.activeId == null ? null : current.activeId,
+				},
+				recordsMutation: null,
+				companionClear: false,
+			};
+		}
+		return {
+			ok: true,
+			errors: {},
+			payload: built.payload,
+			session: {
+				selectedId: current.selectedId == null ? null : current.selectedId,
+				activeId: recordId,
+			},
+			recordsMutation: null,
+			companionClear: false,
+			standby: false,
+			manualStrip: false,
+		};
+	}
+
+	function deactivateProfile(session) {
+		var current = session && typeof session === 'object' ? session : {};
+		return {
+			selectedId: current.selectedId == null ? null : current.selectedId,
+			activeId: null,
+			standby: true,
+			manualStrip: false,
+			recordsMutation: null,
+			companionClear: false,
+		};
+	}
+
+	function applyStandbyChange(session, standby) {
+		var current = session && typeof session === 'object' ? session : {};
+		var state = standby && typeof standby === 'object' ? standby : {};
+		var manual = state.standby === true || state.manualOverride === true;
+		return {
+			selectedId: current.selectedId == null ? null : current.selectedId,
+			activeId: manual ? null : (current.activeId == null ? null : current.activeId),
+			manualStrip: manual,
+			stripMessage: manual ? MANUAL_STRIP_MESSAGE : '',
+			recordsMutation: null,
+			companionClear: false,
+		};
+	}
+
+	function toggleBoundedSet(items, id, options) {
+		var opts = options && typeof options === 'object' ? options : {};
+		var max = typeof opts.max === 'number' ? opts.max : 64;
+		var min = typeof opts.min === 'number' ? opts.min : 0;
+		var current = copyStringList(items);
+		var existing = current.indexOf(id);
+		if (existing !== -1) {
+			if (current.length <= min) {
+				return { items: current, error: { code: 'keep-one', message: 'Keep at least 1 selected.' } };
+			}
+			current.splice(existing, 1);
+			return { items: current, error: null };
+		}
+		if (current.length >= max) {
+			return { items: current, error: { code: 'too-many', message: 'Up to ' + max + ' items can be selected.' } };
+		}
+		if (typeof id !== 'string' || id === '') {
+			return { items: current, error: { code: 'empty', message: 'Enter an ID.' } };
+		}
+		current.push(id);
+		return { items: current, error: null };
+	}
+
+	function readActiveProfileState(storage) {
+		try {
+			if (!storage || typeof storage.getItem !== 'function') {
+				return { available: false, id: null, explicit: null };
+			}
+			var raw = storage.getItem(ACTIVE_STORAGE_KEY);
+			if (raw == null || raw === '') return { available: true, id: null, explicit: null };
+			var parsed = JSON.parse(raw);
+			if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+				return { available: true, id: null, explicit: null };
+			}
+			var id = typeof parsed.id === 'string' && parsed.id.length > 0 ? parsed.id : null;
+			var explicit = parsed.explicit === 'active' || parsed.explicit === 'standby' ? parsed.explicit : null;
+			return { available: true, id: id, explicit: explicit };
+		} catch (error) {
+			return { available: false, id: null, explicit: null };
+		}
+	}
+
+	function writeActiveProfileState(storage, state) {
+		try {
+			if (!storage || typeof storage.setItem !== 'function') return false;
+			var explicit = state && (state.explicit === 'active' || state.explicit === 'standby') ? state.explicit : null;
+			if (!explicit) {
+				if (typeof storage.removeItem === 'function') storage.removeItem(ACTIVE_STORAGE_KEY);
+				else storage.setItem(ACTIVE_STORAGE_KEY, '');
+				return true;
+			}
+			var id = explicit === 'active' && state && typeof state.id === 'string' && state.id.length > 0 ? state.id : null;
+			storage.setItem(ACTIVE_STORAGE_KEY, JSON.stringify({ id: id, explicit: explicit }));
+			return true;
+		} catch (error) {
+			return false;
+		}
+	}
+
+	function canonicalSettings(profile) {
+		var input = profile && typeof profile === 'object' ? profile : {};
+		var tts = input.tts && typeof input.tts === 'object' ? input.tts : {};
+		var animations = input.animations && typeof input.animations === 'object' ? input.animations : {};
+		var provider = typeof tts.providerId === 'string' ? tts.providerId.trim() : '';
+		if (provider.toLowerCase() === 'none') provider = '';
+		var model = provider === '' ? '' : (typeof tts.model === 'string' ? tts.model.trim() : '');
+		var voiceId = provider === '' ? '' : (typeof tts.voiceId === 'string' ? tts.voiceId.trim() : '');
+		var thinking = normalizeThinking(animations.thinkingId);
+		var thinkingId = thinking && typeof thinking === 'object' ? null : thinking;
+		function sorted(items) {
+			return copyStringList(items).map(function (item) { return item.trim(); }).filter(function (item) {
+				return item !== '';
+			}).sort();
+		}
+		return {
+			companionName: typeof input.companionName === 'string' ? input.companionName.trim() : '',
+			personality: typeof input.personality === 'string' ? input.personality : '',
+			systemPrompt: typeof input.systemPrompt === 'string' ? input.systemPrompt : '',
+			avatarId: typeof input.avatarId === 'string' ? input.avatarId.trim() : '',
+			tts: { providerId: provider, model: model, voiceId: voiceId },
+			animations: {
+				idlePool: sorted(animations.idlePool),
+				thinkingId: thinkingId,
+				enabledEmotes: sorted(animations.enabledEmotes),
+			},
+		};
+	}
+
+	function settingsEqual(left, right) {
+		return JSON.stringify(left) === JSON.stringify(right);
+	}
+
+	function findProfileMatchingSettings(records, settings) {
+		if (!Array.isArray(records) || !settings || typeof settings !== 'object') return null;
+		var target = canonicalSettings(settings);
+		var found = null;
+		for (var index = 0; index < records.length; index += 1) {
+			var record = records[index];
+			if (!record || typeof record.id !== 'string') continue;
+			var view = canonicalSettings(profileFromDraft(record.values));
+			if (!settingsEqual(view, target)) continue;
+			if (found !== null) return null;
+			found = record.id;
+		}
+		return found;
+	}
+
+	function resolveActiveProfile(options) {
+		var opts = options && typeof options === 'object' ? options : {};
+		var standby = applyStandbyChange({ selectedId: null, activeId: null }, opts.standby);
+		if (standby.manualStrip) {
+			return {
+				activeId: null,
+				manualStrip: true,
+				stripMessage: standby.stripMessage,
+				recordsMutation: null,
+				companionClear: false,
+				source: 'host-standby',
+			};
+		}
+		var stored = opts.stored && typeof opts.stored === 'object'
+			? opts.stored
+			: { available: false, id: null, explicit: null };
+		if (stored.available && stored.explicit === 'standby') {
+			return { activeId: null, manualStrip: false, recordsMutation: null, companionClear: false, source: 'stored-standby' };
+		}
+		if (stored.available && stored.explicit === 'active' && typeof stored.id === 'string') {
+			var exists = Array.isArray(opts.records) && opts.records.some(function (record) {
+				return record && record.id === stored.id;
+			});
+			if (exists) {
+				return { activeId: stored.id, manualStrip: false, recordsMutation: null, companionClear: false, source: 'stored-active' };
+			}
+		}
+		var host = opts.standby && typeof opts.standby === 'object' ? opts.standby : {};
+		if (host.active === true) {
+			var matched = findProfileMatchingSettings(opts.records, opts.settings);
+			if (matched) {
+				return { activeId: matched, manualStrip: false, recordsMutation: null, companionClear: false, source: 'settings-match' };
+			}
+		}
+		return { activeId: null, manualStrip: false, recordsMutation: null, companionClear: false, source: 'none' };
+	}
+
+	function profileRowMeta(values, providers) {
+		var source = values && typeof values === 'object' ? values : {};
+		var companion = stringOrEmpty(source['companion-name']).trim();
+		if (companion === '') companion = stringOrEmpty(source['display-name']).trim();
+		if (companion === '') companion = 'Untitled';
+		var providerId = stringOrEmpty(source['tts-provider']).trim();
+		var providerLabel = 'Text-only';
+		if (providerId !== '' && providerId.toLowerCase() !== 'none' && Array.isArray(providers)) {
+			var found = null;
+			providers.forEach(function (entry) {
+				if (found) return;
+				if (entry && entry.id === providerId) found = entry;
+			});
+			providerLabel = found && typeof found.label === 'string' && found.label.length > 0 ? found.label : providerId;
+		}
+		return companion + ' \u00B7 ' + providerLabel;
+	}
+
+	function profileDirty(draft, baseline) {
+		var next = migrateRecordValues(draft);
+		var base = migrateRecordValues(baseline);
+		for (var index = 0; index < PROFILE_EDIT_FIELDS.length; index += 1) {
+			var fieldId = PROFILE_EDIT_FIELDS[index];
+			var left = next[fieldId];
+			var right = base[fieldId];
+			if (Array.isArray(left) || Array.isArray(right)) {
+				if (!arraysEqual(copyStringList(left), copyStringList(right))) return true;
+			} else if (left !== right) return true;
+		}
+		return false;
+	}
+
 	return {
 		STRING_FIELDS: STRING_FIELDS,
 		ID_SET_FIELDS: ID_SET_FIELDS,
@@ -435,5 +984,25 @@
 		recordMatchesAppliedRoles: recordMatchesAppliedRoles,
 		findActiveRecordId: findActiveRecordId,
 		describeError: describeError,
+		NEW_RECORD_FIELDS: NEW_RECORD_FIELDS,
+		PROFILE_EDIT_FIELDS: PROFILE_EDIT_FIELDS,
+		APPLY_LIMITS: APPLY_LIMITS,
+		ACTIVE_STORAGE_KEY: ACTIVE_STORAGE_KEY,
+		MANUAL_STRIP_MESSAGE: MANUAL_STRIP_MESSAGE,
+		migrateRecordValues: migrateRecordValues,
+		prepareProfileRecord: prepareProfileRecord,
+		selectProfile: selectProfile,
+		buildSettingsApplyPayload: buildSettingsApplyPayload,
+		profileFromDraft: profileFromDraft,
+		activateProfile: activateProfile,
+		deactivateProfile: deactivateProfile,
+		applyStandbyChange: applyStandbyChange,
+		toggleBoundedSet: toggleBoundedSet,
+		readActiveProfileState: readActiveProfileState,
+		writeActiveProfileState: writeActiveProfileState,
+		resolveActiveProfile: resolveActiveProfile,
+		findProfileMatchingSettings: findProfileMatchingSettings,
+		profileRowMeta: profileRowMeta,
+		profileDirty: profileDirty,
 	};
 });

@@ -302,3 +302,446 @@ test('error messages are clear for E_TAKEOVER, E_OWNER and revision conflicts', 
 	assert.match(logic.describeError('E_SAFE_MODE'), /safe mode/i);
 	assert.ok(logic.describeError('E_SOMETHING_ELSE').length > 0);
 });
+
+function sampleCatalog() {
+	return {
+		avatars: [
+			{ id: 'tsuki', name: 'Tsuki', isCustom: false, previewUrl: null },
+			{ id: 'neko', name: 'Custom — Neko', isCustom: true, previewUrl: 'data:image/png;base64,xx' },
+		],
+		ttsProviders: [
+			{
+				id: 'fish',
+				label: 'Fish Audio',
+				configured: true,
+				models: [{ id: 'speech-1.6', label: 'speech-1.6' }],
+				defaultModel: 'speech-1.6',
+			},
+		],
+		animations: {
+			idleCandidates: [
+				{ id: 'idle_1', name: 'Idle 1', kind: 'idle', isCustom: false, description: '', enabled: true },
+				{ id: 'idle_2', name: 'Idle 2', kind: 'idle', isCustom: false, description: '', enabled: true },
+			],
+			thinkingOptions: [
+				{ id: 'idle_3', name: 'Idle 3', kind: 'idle', isCustom: false, description: '', enabled: true },
+			],
+			emotes: [
+				{ id: 'vrma_01', name: 'Greeting', kind: 'emote', isCustom: false, description: 'Wave', enabled: true },
+				{ id: 'wave', name: 'Wave', kind: 'custom', isCustom: true, description: 'Custom', enabled: true },
+			],
+		},
+	};
+}
+
+function sampleProfile() {
+	return {
+		companionName: 'Tsuki',
+		personality: 'Cheerful',
+		systemPrompt: '',
+		avatarId: 'tsuki',
+		tts: { providerId: 'fish', model: 'speech-1.6', voiceId: 'abc' },
+		animations: { idlePool: ['idle_1'], thinkingId: 'idle_3', enabledEmotes: ['vrma_01'] },
+	};
+}
+
+function catalogWithIds(idleIds, emoteIds) {
+	const catalog = sampleCatalog();
+	catalog.animations.idleCandidates = idleIds.map((id) => ({
+		id, name: id, kind: 'idle', isCustom: false, description: '', enabled: true,
+	}));
+	catalog.animations.emotes = emoteIds.map((id) => ({
+		id, name: id, kind: 'emote', isCustom: false, description: '', enabled: true,
+	}));
+	catalog.animations.thinkingOptions = [{ id: 'idle_3', name: 'Idle 3', kind: 'idle', isCustom: false, description: '', enabled: true }];
+	return catalog;
+}
+
+test('migration maps old fields onto missing new fields and keeps every old field', () => {
+	const old = {
+		'display-name': 'Tsuki — Daily',
+		'character-brief': 'Cheerful',
+		'voice-id': 'voice-1',
+		'avatar-id': 'avatar-1',
+		'idle-set': ['idle-1'],
+		'thinking-clip': 'think-1',
+		'gesture-set': ['wave'],
+		'photo-poses': ['pose-1'],
+		enabled: true,
+	};
+	const migrated = logic.migrateRecordValues(old);
+	assert.equal(migrated['companion-name'], 'Tsuki — Daily');
+	assert.equal(migrated.notes, '');
+	assert.equal(migrated.personality, 'Cheerful');
+	assert.equal(migrated['system-prompt'], '');
+	assert.equal(migrated['tts-provider'], '');
+	assert.equal(migrated['tts-model'], '');
+	assert.equal(migrated['tts-voice'], 'voice-1');
+	assert.equal(migrated['avatar-ref'], 'avatar-1');
+	assert.deepEqual(migrated['idle-pool'], ['idle-1']);
+	assert.equal(migrated['thinking-id'], 'think-1');
+	assert.deepEqual(migrated['enabled-emotes'], ['wave']);
+	assert.equal(migrated['display-name'], 'Tsuki — Daily');
+	assert.equal(migrated['character-brief'], 'Cheerful');
+	assert.equal(migrated['voice-id'], 'voice-1');
+	assert.equal(migrated['avatar-id'], 'avatar-1');
+	assert.deepEqual(migrated['idle-set'], ['idle-1']);
+	assert.equal(migrated['thinking-clip'], 'think-1');
+	assert.deepEqual(migrated['gesture-set'], ['wave']);
+	assert.deepEqual(migrated['photo-poses'], ['pose-1']);
+	assert.equal(migrated.enabled, true);
+	assert.deepEqual(old['idle-set'], ['idle-1']);
+	migrated['idle-pool'].push('later');
+	assert.deepEqual(old['idle-set'], ['idle-1']);
+});
+
+test('migration does not overwrite a present new field, including an empty one', () => {
+	const values = {
+		'display-name': 'Old name',
+		'character-brief': 'Stale brief',
+		'voice-id': 'old-voice',
+		'avatar-id': 'old-avatar',
+		'idle-set': ['old-idle'],
+		'thinking-clip': 'old-think',
+		'gesture-set': ['old-gesture'],
+		'companion-name': '',
+		notes: 'Kept notes',
+		personality: 'Kept personality',
+		'system-prompt': '',
+		'tts-provider': 'fish',
+		'tts-model': '',
+		'tts-voice': '',
+		'avatar-ref': 'tsuki',
+		'idle-pool': [],
+		'thinking-id': '',
+		'enabled-emotes': ['vrma_01'],
+		'photo-poses': ['pose-9'],
+		enabled: false,
+	};
+	const migrated = logic.migrateRecordValues(values);
+	assert.equal(migrated['companion-name'], '');
+	assert.equal(migrated.notes, 'Kept notes');
+	assert.equal(migrated.personality, 'Kept personality');
+	assert.equal(migrated['system-prompt'], '');
+	assert.equal(migrated['tts-voice'], '');
+	assert.equal(migrated['avatar-ref'], 'tsuki');
+	assert.deepEqual(migrated['idle-pool'], []);
+	assert.equal(migrated['thinking-id'], '');
+	assert.deepEqual(migrated['enabled-emotes'], ['vrma_01']);
+	assert.deepEqual(migrated['photo-poses'], ['pose-9']);
+	assert.equal(migrated.enabled, false);
+	assert.equal(migrated['display-name'], 'Old name');
+});
+
+test('prepareProfileRecord writes the new fields and does not drop photo poses or enabled', () => {
+	const longPersonality = 'é'.repeat(2049);
+	assert.equal(logic.utf8ByteLength(longPersonality), 4098);
+	const saved = logic.prepareProfileRecord({
+		'display-name': 'Tsuki — Daily',
+		'companion-name': 'Tsuki',
+		notes: 'Everyday',
+		personality: longPersonality,
+		'system-prompt': 'You are Tsuki.',
+		'tts-provider': 'fish',
+		'tts-model': 'speech-1.6',
+		'tts-voice': 'voice-1',
+		'avatar-ref': 'tsuki',
+		'idle-pool': ['idle_1'],
+		'thinking-id': 'idle_3',
+		'enabled-emotes': ['vrma_01'],
+		'character-brief': 'kept brief',
+		'voice-id': 'old-voice',
+		'avatar-id': 'old-avatar',
+		'idle-set': ['old-idle'],
+		'thinking-clip': 'old-think',
+		'gesture-set': ['old-gesture'],
+		'photo-poses': ['pose-1'],
+		enabled: true,
+	});
+	assert.equal(saved.ok, true);
+	assert.equal(saved.values.personality, longPersonality);
+	assert.equal(saved.values['character-brief'], 'kept brief');
+	assert.equal(saved.values['companion-name'], 'Tsuki');
+	assert.equal(saved.values.notes, 'Everyday');
+	assert.equal(saved.values['system-prompt'], 'You are Tsuki.');
+	assert.deepEqual(saved.values['photo-poses'], ['pose-1']);
+	assert.equal(saved.values.enabled, true);
+	assert.equal(saved.values['display-name'], 'Tsuki — Daily');
+	assert.equal(saved.values['voice-id'], 'voice-1');
+	assert.deepEqual(saved.values['idle-pool'], ['idle_1']);
+	assert.deepEqual(saved.values['enabled-emotes'], ['vrma_01']);
+});
+
+test('selecting a profile does not activate it or mutate records', () => {
+	const session = { selectedId: 'a', activeId: 'a' };
+	const next = logic.selectProfile(session, 'b');
+	assert.equal(next.selectedId, 'b');
+	assert.equal(next.activeId, 'a');
+	assert.equal(next.activated, false);
+	assert.equal(next.recordsMutation, null);
+	assert.equal(next.companionClear, false);
+	assert.equal(session.activeId, 'a');
+	assert.equal(session.selectedId, 'a');
+});
+
+test('activate builds a settings.apply payload and does not write a record or clear the companion', () => {
+	const session = { selectedId: 'a', activeId: null };
+	const profile = sampleProfile();
+	const result = logic.activateProfile(session, 'b', profile, sampleCatalog());
+	assert.equal(result.ok, true);
+	assert.equal(result.session.selectedId, 'a');
+	assert.equal(result.session.activeId, 'b');
+	assert.equal(result.recordsMutation, null);
+	assert.equal(result.companionClear, false);
+	assert.equal(result.standby, false);
+	assert.equal(result.manualStrip, false);
+	assert.deepEqual(Object.keys(result.payload).sort(), [
+		'animations', 'avatarId', 'companionName', 'personality', 'systemPrompt', 'tts',
+	]);
+	assert.deepEqual(result.payload, {
+		companionName: 'Tsuki',
+		personality: 'Cheerful',
+		systemPrompt: '',
+		avatarId: 'tsuki',
+		tts: { providerId: 'fish', model: 'speech-1.6', voiceId: 'abc' },
+		animations: { idlePool: ['idle_1'], thinkingId: 'idle_3', enabledEmotes: ['vrma_01'] },
+	});
+	assert.equal(session.activeId, null);
+	assert.deepEqual(profile.animations.idlePool, ['idle_1']);
+});
+
+test('settings.apply payload clears text-only TTS and None thinking, and rejects an unknown avatar', () => {
+	const none = logic.buildSettingsApplyPayload({
+		...sampleProfile(),
+		tts: { providerId: ' NONE ', model: 'speech-1.6', voiceId: 'abc' },
+		animations: { idlePool: ['idle_1'], thinkingId: 'none', enabledEmotes: [] },
+	}, sampleCatalog());
+	assert.equal(none.ok, true);
+	assert.deepEqual(none.payload.tts, { providerId: '', model: '', voiceId: '' });
+	assert.equal(none.payload.animations.thinkingId, null);
+
+	const missing = logic.buildSettingsApplyPayload({
+		...sampleProfile(),
+		avatarId: 'missing-avatar',
+	}, sampleCatalog());
+	assert.equal(missing.ok, false);
+	assert.equal(missing.payload, null);
+	assert.match(missing.errors.avatarId, /missing-avatar/);
+
+	const blankName = sampleProfile();
+	blankName.companionName = '   ';
+	const rejected = logic.activateProfile({ selectedId: 'a', activeId: null }, 'b', blankName, sampleCatalog());
+	assert.equal(rejected.ok, false);
+	assert.equal(rejected.payload, null);
+	assert.equal(rejected.session.activeId, null);
+	assert.equal(rejected.recordsMutation, null);
+	assert.equal(rejected.companionClear, false);
+	assert.equal(blankName.companionName, '   ');
+});
+
+test('deactivate clears the active profile without editing a record or calling companion.clear', () => {
+	const session = { selectedId: 'a', activeId: 'a' };
+	const result = logic.deactivateProfile(session);
+	assert.equal(result.selectedId, 'a');
+	assert.equal(result.activeId, null);
+	assert.equal(result.standby, true);
+	assert.equal(result.manualStrip, false);
+	assert.equal(result.recordsMutation, null);
+	assert.equal(result.companionClear, false);
+	assert.equal(session.activeId, 'a');
+});
+
+test('standby.changed clears the active profile on standby or manualOverride and does not touch records', () => {
+	const session = { selectedId: 'a', activeId: 'a' };
+	for (const standby of [
+		{ active: false, standby: true, manualOverride: false, revision: 2, updatedAt: 10 },
+		{ active: false, standby: false, manualOverride: true, revision: 3, updatedAt: 11 },
+		{ active: false, standby: true, manualOverride: true, revision: 4, updatedAt: 12 },
+	]) {
+		const cleared = logic.applyStandbyChange(session, standby);
+		assert.equal(cleared.activeId, null, JSON.stringify(standby));
+		assert.equal(cleared.selectedId, 'a');
+		assert.equal(cleared.manualStrip, true);
+		assert.equal(cleared.recordsMutation, null);
+		assert.equal(cleared.companionClear, false);
+		assert.equal(
+			cleared.stripMessage,
+			'Manual change detected in Modora Settings. Your saved profiles were not modified.',
+		);
+	}
+	const kept = logic.applyStandbyChange(session, {
+		active: true, standby: false, manualOverride: false, revision: 1, updatedAt: 1,
+	});
+	assert.equal(kept.activeId, 'a');
+	assert.equal(kept.manualStrip, false);
+	assert.equal(kept.recordsMutation, null);
+	assert.equal(kept.companionClear, false);
+	assert.equal(session.activeId, 'a');
+});
+
+test('idle pool and emotes stop at 64 and idle keeps at least one selected', () => {
+	const idleIds = Array.from({ length: 65 }, (_, index) => `idle_${index}`);
+	const emoteIds = Array.from({ length: 65 }, (_, index) => `emote_${index}`);
+	const atIdle = idleIds.slice(0, 64);
+	const atEmotes = emoteIds.slice(0, 64);
+	const catalog = catalogWithIds(idleIds, emoteIds);
+	const accepted = logic.buildSettingsApplyPayload({
+		...sampleProfile(),
+		animations: { idlePool: atIdle, thinkingId: null, enabledEmotes: atEmotes },
+	}, catalog);
+	assert.equal(accepted.ok, true);
+	assert.equal(accepted.payload.animations.idlePool.length, 64);
+	assert.equal(accepted.payload.animations.enabledEmotes.length, 64);
+
+	const idleOverflow = logic.buildSettingsApplyPayload({
+		...sampleProfile(),
+		animations: { idlePool: idleIds, thinkingId: null, enabledEmotes: [] },
+	}, catalog);
+	assert.equal(idleOverflow.ok, false);
+	assert.equal(idleOverflow.payload, null);
+	assert.match(idleOverflow.errors.idlePool, /64/);
+
+	const emoteOverflow = logic.buildSettingsApplyPayload({
+		...sampleProfile(),
+		animations: { idlePool: ['idle_0'], thinkingId: null, enabledEmotes: emoteIds },
+	}, catalog);
+	assert.equal(emoteOverflow.ok, false);
+	assert.equal(emoteOverflow.payload, null);
+	assert.match(emoteOverflow.errors.enabledEmotes, /64/);
+
+	const duplicate = logic.buildSettingsApplyPayload({
+		...sampleProfile(),
+		animations: { idlePool: ['idle_0', 'idle_0'], thinkingId: null, enabledEmotes: [] },
+	}, catalog);
+	assert.equal(duplicate.ok, false);
+	assert.match(duplicate.errors.idlePool, /Duplicate/);
+
+	const added = logic.toggleBoundedSet(atIdle, 'idle_64', { max: 64, min: 1 });
+	assert.deepEqual(added.items, atIdle);
+	assert.equal(added.error.code, 'too-many');
+	const kept = logic.toggleBoundedSet(['idle_1'], 'idle_1', { max: 64, min: 1 });
+	assert.deepEqual(kept.items, ['idle_1']);
+	assert.equal(kept.error.code, 'keep-one');
+	const cleared = logic.toggleBoundedSet(['vrma_01'], 'vrma_01', { max: 64, min: 0 });
+	assert.deepEqual(cleared.items, []);
+	assert.equal(cleared.error, null);
+	const recordOverflow = logic.prepareProfileRecord({
+		'display-name': 'Full',
+		'companion-name': 'Full',
+		'idle-pool': idleIds,
+		'enabled-emotes': [],
+		enabled: false,
+	});
+	assert.equal(recordOverflow.ok, false);
+	assert.equal(recordOverflow.values, null);
+	assert.match(recordOverflow.errors['idle-pool'], /64/);
+});
+
+test('active-profile persistence is guarded storage, and a sandbox failure does not throw', () => {
+	const mem = { store: {} };
+	const storage = {
+		boom: false,
+		getItem(key) {
+			if (this.boom) throw new Error('opaque sandbox');
+			return Object.prototype.hasOwnProperty.call(mem.store, key) ? mem.store[key] : null;
+		},
+		setItem(key, value) {
+			if (this.boom) throw new Error('opaque sandbox');
+			mem.store[key] = String(value);
+		},
+		removeItem(key) {
+			if (this.boom) throw new Error('opaque sandbox');
+			delete mem.store[key];
+		},
+	};
+	assert.equal(logic.writeActiveProfileState(storage, { id: 'r1', explicit: 'active' }), true);
+	assert.deepEqual(logic.readActiveProfileState(storage), { available: true, id: 'r1', explicit: 'active' });
+	assert.equal(logic.writeActiveProfileState(storage, { id: null, explicit: 'standby' }), true);
+	assert.deepEqual(logic.readActiveProfileState(storage), { available: true, id: null, explicit: 'standby' });
+	storage.boom = true;
+	assert.deepEqual(logic.readActiveProfileState(storage), { available: false, id: null, explicit: null });
+	var before = mem.store[logic.ACTIVE_STORAGE_KEY];
+	assert.equal(typeof before, 'string');
+	assert.equal(logic.writeActiveProfileState(storage, { id: 'r1', explicit: 'active' }), false);
+	assert.equal(mem.store[logic.ACTIVE_STORAGE_KEY], before);
+});
+
+test('resolveActiveProfile trusts stored standby, matches settings when storage is unavailable, and never mutates records', () => {
+	const values = logic.migrateRecordValues({
+		'display-name': 'Tsuki — Daily',
+		'companion-name': 'Tsuki',
+		personality: 'Cheerful',
+		'system-prompt': '',
+		'avatar-ref': 'tsuki',
+		'tts-provider': 'fish',
+		'tts-model': 'speech-1.6',
+		'tts-voice': 'abc',
+		'idle-pool': ['idle_1'],
+		'thinking-id': 'idle_3',
+		'enabled-emotes': ['vrma_01'],
+		enabled: false,
+	});
+	const records = [
+		{ id: 'a', values },
+		{ id: 'b', values: { ...values, 'companion-name': 'Yuki', 'display-name': 'Yuki' } },
+	];
+	const settings = {
+		companionName: 'Tsuki',
+		personality: 'Cheerful',
+		systemPrompt: '',
+		defaultSystemPrompt: 'host default',
+		avatarId: 'tsuki',
+		tts: { providerId: 'fish', model: 'speech-1.6', voiceId: 'abc' },
+		animations: { idlePool: ['idle_1'], thinkingId: 'idle_3', enabledEmotes: ['vrma_01'] },
+	};
+	const storedStandby = logic.resolveActiveProfile({
+		stored: { available: true, id: 'a', explicit: 'standby' },
+		records,
+		settings,
+		standby: { active: true, standby: false, manualOverride: false, revision: 1, updatedAt: 1 },
+	});
+	assert.equal(storedStandby.activeId, null);
+
+	const emptyStored = logic.resolveActiveProfile({
+		stored: { available: true, id: null, explicit: null },
+		records,
+		settings,
+		standby: { active: true, standby: false, manualOverride: false, revision: 1, updatedAt: 1 },
+	});
+	assert.equal(emptyStored.activeId, 'a');
+	assert.equal(emptyStored.recordsMutation, null);
+	assert.equal(emptyStored.companionClear, false);
+	assert.equal(storedStandby.manualStrip, false);
+	assert.equal(storedStandby.recordsMutation, null);
+	assert.equal(storedStandby.companionClear, false);
+
+	const matched = logic.resolveActiveProfile({
+		stored: { available: false, id: null, explicit: null },
+		records,
+		settings,
+		standby: { active: true, standby: false, manualOverride: false, revision: 1, updatedAt: 1 },
+	});
+	assert.equal(matched.activeId, 'a');
+	assert.equal(matched.manualStrip, false);
+	assert.equal(matched.recordsMutation, null);
+
+	const ambiguous = logic.resolveActiveProfile({
+		stored: { available: false, id: null, explicit: null },
+		records: [{ id: 'a', values }, { id: 'c', values: { ...values } }],
+		settings,
+		standby: { active: true, standby: false, manualOverride: false, revision: 1, updatedAt: 1 },
+	});
+	assert.equal(ambiguous.activeId, null);
+
+	const manual = logic.resolveActiveProfile({
+		stored: { available: true, id: 'a', explicit: 'active' },
+		records,
+		settings,
+		standby: { active: false, standby: true, manualOverride: true, revision: 4, updatedAt: 9 },
+	});
+	assert.equal(manual.activeId, null);
+	assert.equal(manual.manualStrip, true);
+	assert.equal(manual.recordsMutation, null);
+	assert.equal(manual.companionClear, false);
+	assert.equal(records[0].values['companion-name'], 'Tsuki');
+});

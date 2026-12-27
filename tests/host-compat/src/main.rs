@@ -133,6 +133,17 @@ fn main() {
         ("gesture-set".to_owned(), json!([])),
         ("photo-poses".to_owned(), json!([])),
         ("enabled".to_owned(), json!(false)),
+        ("companion-name".to_owned(), json!("")),
+        ("notes".to_owned(), json!("")),
+        ("personality".to_owned(), json!("")),
+        ("system-prompt".to_owned(), json!("")),
+        ("tts-provider".to_owned(), json!("")),
+        ("tts-model".to_owned(), json!("")),
+        ("tts-voice".to_owned(), json!("")),
+        ("avatar-ref".to_owned(), json!("")),
+        ("idle-pool".to_owned(), json!([])),
+        ("thinking-id".to_owned(), json!("")),
+        ("enabled-emotes".to_owned(), json!([])),
     ]);
     check(defaults == expected_defaults, "screen field defaults are not the expected empty/false defaults");
     for (field_id, value) in &defaults {

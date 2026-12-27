@@ -72,55 +72,57 @@ The UI must not use inline scripts, `eval`, `fetch`, XHR or external network
 resources; all JS and CSS belong in files under `1.0.0/ui/` listed in
 `ui.files`.
 
-The iframe uses the `modora-mod-ui` v1 postMessage bridge. Supported methods:
-`records.load`, `records.create`, `records.edit`, `records.delete`,
-`records.select`, `companion.view`, `companion.apply`, `companion.clear`,
-`theme.get`, `catalog.voices`, `catalog.avatars`, `catalog.animations`,
-`catalog.poses`, `ui.close`, `ui.reload`. Record/companion writes carry
-`expectedRevision`. The host pushes `theme.changed`. Errors surfaced with clear
-messages include `E_TAKEOVER` (companion takeover is only available from Mod
-Host Settings), `E_OWNER` (the projection belongs to another mod), revision
-conflicts and validation errors.
+The iframe uses the `modora-mod-ui` v1 postMessage bridge. The M1 screen
+calls `records.load`, `records.create`, `records.edit`, `records.delete`,
+`records.select`, `settings.get`, `settings.catalog`, `settings.apply`,
+`settings.standby`, `theme.get` and `ui.reload`. It listens for
+`theme.changed`, `settings.changed` and `standby.changed`. Record writes carry
+`expectedRevision`. `settings.apply` params are the profile object itself, not
+a wrapper. The screen does not call `companion.clear` for Deactivate and does
+not call `companion.apply`.
 
-Expected UI structure and states:
+Expected UI (approved SEÑAL / V3 screen; the host already draws the top bar,
+so the mod does not repeat it):
 
-- Master-detail layout filling the iframe viewport. Left column (about
-  280–300 px, independent scroll): profile search, **+ New profile**, clean
-  profile list; one click selects and opens that profile; discrete **Selected**
-  and **Active on companion** badges; no three crowded action buttons per row.
-- Right area (independent scroll): profile header with name, **Enabled** toggle,
-  **Save**, **Cancel** and **Delete** (with clear confirmation). Below it a
-  clean **Companion projection** bar with **Apply to companion** and **Clear
-  projection**, and a clear status for applied, free, or owned by another mod.
-- Three clean tabs:
-  1. **General**: `display-name`, `enabled`, `character-brief` (wide textarea
-     with byte counter `N / 4096 bytes`).
-  2. **Voice & Avatar**: real selectors populated from `catalog.voices` and
-     `catalog.avatars`; empty voice means text-only and must be selectable; if
-     a saved ID is absent from the catalog, or the catalog arrives empty, keep
-     an editable fallback so the value is not lost.
-  3. **Animations & Poses**: `thinking-clip` selector from `catalog.animations`
-     category `thinking`; chips/multi-selection with quick filter for
-     `idle-set` (`idle`), `gesture-set` (`gesture`) and `photo-poses`
-     (`catalog.poses`). Catalog items can be added/removed; valid manual IDs are
-     allowed. On **Save**, any typed ID in an `id-set` field is included
-     automatically if valid; an invalid typed ID blocks saving with a clear
-     validation error.
-- Theme: request `theme.get` at start and listen for `theme.changed`; use the
-  SEÑAL / V3 tokens sent by the host, with clean fallback variables when a
-  token is missing. Light and dark modes must both be clean.
-- Clean states: no profiles, creating a new profile, unsaved changes,
-  validation errors, revision conflict (`expectedRevision`), and back/close
-  action via `ui.close`.
+- Heading `Profile Manager · <selected profile>`, Active badge or
+  `Standby — No active profile`, subtitle, and header actions with **Reload**
+  immediately left of **Deactivate** (selected profile is the active one) or
+  **Activate <Profile>** (otherwise). No "Mod screen · Profiles" eyebrow and no
+  summary block above the sidebar footer.
+- Left list: `Profiles (N)`, **+ New**, search, rows (`name`, meta
+  `companion · TTS provider`, Active on the active profile / Selected in
+  standby), footer `N profiles` / `50 max`. A row click only selects. It does
+  not activate.
+- Tabs **01 Identity & Prompts**, **02 Appearance & Voice**, **03 Animations**.
+  Identity: profile name, companion name, notes, personality, system prompt
+  with **Start from default**. Appearance: avatar grid from `settings.catalog`
+  (`previewUrl` thumbnail, silhouette on null or image error, VRM/Custom tag,
+  orange border and check on the selected avatar; no raw avatar id field) and
+  TTS provider / model / voice. Animations: idle checkboxes (at most 64, keep
+  at least one checked), thinking dropdown, emote ON/OFF toggles (at most 64).
+  No manual Add box and no chip list.
+- **Save profile** writes the record only. **Activate** calls `settings.apply`
+  with that saved profile's six blocks. **Deactivate** clears the mod's
+  active-profile state and leaves Modora settings unchanged.
+- When the host reports `standby` or `manualOverride`, the active state clears
+  and the info strip reads "Manual change detected in Modora Settings. Your
+  saved profiles were not modified."
+- Theme: `theme.get` plus `theme.changed`. Light and dark both use the SEÑAL
+  tokens, with the prototype fallbacks when a host token is missing.
 
-Host-level screen data rules still apply: the screen id is `profiles`, title
-`Profiles`, maxRecords 50, fields `display-name`/Name, `character-brief`/
-Personality, `voice-id`/Voice, `avatar-id`/Avatar, `idle-set`/Idle,
-`thinking-clip`/Thinking, `gesture-set`/Gesture, `photo-poses`/Photo poses,
-`enabled`/Enabled; empty string defaults for scalar text and `[]` for id-set
-fields. **New** seeds from manifest defaults, **Cancel** writes nothing,
-**Save** creates/edits a record, **Delete** asks for confirmation, and
-Save/Edit/Select never change the applied projection; **Apply** is separate.
+Host-level screen data: screen id `profiles`, maxRecords 50. The original nine
+fields and their empty defaults remain, including `enabled`. Eleven optional
+fields were added with empty defaults: `companion-name` (string 255), `notes`
+(string 2048), `personality` (text 8192), `system-prompt` (text 8192),
+`tts-provider` / `tts-model` / `tts-voice` / `avatar-ref` / `thinking-id`
+(string 2048), `idle-pool` and `enabled-emotes` (id-set 64/64). Companion role
+mappings are unchanged. Active-profile id is not a field; see the README for
+the sandboxed `localStorage` attempt and the settings-match fallback.
+
+The manual cases in §4 below were written for the earlier companion-projection
+screen (`companion.apply` / `companion.clear`, catalog.voices chips). They are
+historical host-projection notes, not the M1 screen's Activate/Deactivate
+path. This repository still does not install or run that UI.
 
 ## 4. Manual edge-case tests
 
