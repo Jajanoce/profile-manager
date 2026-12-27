@@ -745,3 +745,351 @@ test('resolveActiveProfile trusts stored standby, matches settings when storage 
 	assert.equal(manual.companionClear, false);
 	assert.equal(records[0].values['companion-name'], 'Tsuki');
 });
+
+function standbyFixture() {
+	const values = logic.migrateRecordValues({
+		'display-name': 'Tsuki — Daily',
+		'companion-name': 'Tsuki',
+		personality: 'Cheerful',
+		'system-prompt': '',
+		'avatar-ref': 'tsuki',
+		'tts-provider': 'fish',
+		'tts-model': 'speech-1.6',
+		'tts-voice': 'abc',
+		'idle-pool': ['idle_1'],
+		'thinking-id': 'idle_3',
+		'enabled-emotes': ['vrma_01'],
+		enabled: false,
+	});
+	return {
+		values,
+		records: [
+			{ id: 'a', values },
+			{ id: 'b', values: { ...values, 'companion-name': 'Yuki', 'display-name': 'Yuki' } },
+		],
+		settings: {
+			companionName: 'Tsuki',
+			personality: 'Cheerful',
+			systemPrompt: '',
+			defaultSystemPrompt: 'host default',
+			avatarId: 'tsuki',
+			tts: { providerId: 'fish', model: 'speech-1.6', voiceId: 'abc' },
+			animations: { idlePool: ['idle_1'], thinkingId: 'idle_3', enabledEmotes: ['vrma_01'] },
+		},
+	};
+}
+
+function hostStandby(overrides) {
+	return {
+		active: false,
+		standby: true,
+		manualOverride: true,
+		revision: 4,
+		updatedAt: 20,
+		...overrides,
+	};
+}
+
+test('activateProfile still applies through settings payload and does not request setStandby', () => {
+	const profile = sampleProfile();
+	const before = JSON.parse(JSON.stringify(profile));
+	const result = logic.activateProfile({ selectedId: 'a', activeId: null }, 'a', profile, sampleCatalog());
+	assert.equal(result.ok, true);
+	assert.equal(result.standby, false);
+	assert.equal(result.session.activeId, 'a');
+	assert.equal(result.recordsMutation, null);
+	assert.equal(result.companionClear, false);
+	assert.equal(result.method, undefined);
+	assert.equal(result.settingsApply, undefined);
+	assert.deepEqual(profile, before);
+});
+
+test('settings.setStandby persists a manual Deactivate across reload and retires stale localStorage', () => {
+	const fixture = standbyFixture();
+	const session = { selectedId: 'a', activeId: 'a' };
+	const before = { ...session };
+	const planned = logic.planDeactivate(session);
+	assert.equal(planned.method, 'settings.setStandby');
+	assert.deepEqual(planned.params, { standby: true });
+	assert.deepEqual(Object.keys(planned.params), ['standby']);
+	assert.equal(planned.session.selectedId, 'a');
+	assert.equal(planned.session.activeId, null);
+	assert.equal(planned.session.standby, true);
+	assert.equal(planned.session.manualStrip, false);
+	assert.equal(planned.recordsMutation, null);
+	assert.equal(planned.companionClear, false);
+	assert.equal(planned.settingsApply, false);
+	assert.deepEqual(session, before);
+	assert.equal(fixture.records[0].values['companion-name'], 'Tsuki');
+
+	const accepted = logic.acceptSetStandbyResult(session, {
+		active: false,
+		standby: true,
+		manualOverride: true,
+		revision: 4,
+		updatedAt: 20,
+		fingerprint: 'hidden',
+	});
+	assert.equal(accepted.ok, true);
+	assert.equal(accepted.activeId, null);
+	assert.equal(accepted.manualStrip, false);
+	assert.equal(accepted.localStorageAction, 'clear');
+	assert.equal(accepted.ownRevision, 4);
+	assert.equal(accepted.notice, 'Standby. Current Modora settings were left unchanged.');
+	assert.deepEqual(accepted.standby, {
+		active: false,
+		standby: true,
+		manualOverride: true,
+		revision: 4,
+		updatedAt: 20,
+	});
+	assert.equal(accepted.recordsMutation, null);
+	assert.equal(accepted.companionClear, false);
+	assert.equal(accepted.settingsApply, false);
+	assert.equal(session.activeId, 'a');
+
+	const reloaded = logic.reconcileStandby({
+		hostSupported: true,
+		stored: { available: false, id: null, explicit: null },
+		records: fixture.records,
+		settings: fixture.settings,
+		standby: accepted.standby,
+	});
+	assert.equal(reloaded.activeId, null);
+	assert.equal(reloaded.manualStrip, true);
+	assert.equal(reloaded.source, 'host-standby');
+	assert.equal(reloaded.hostAuthoritative, true);
+	assert.equal(reloaded.localStorageAction, 'none');
+	assert.equal(reloaded.recordsMutation, null);
+	assert.equal(reloaded.companionClear, false);
+	assert.equal(reloaded.settingsApply, false);
+
+	const staleActive = logic.reconcileStandby({
+		hostSupported: true,
+		stored: { available: true, id: 'a', explicit: 'active' },
+		records: fixture.records,
+		settings: fixture.settings,
+		standby: accepted.standby,
+	});
+	assert.equal(staleActive.activeId, null);
+	assert.equal(staleActive.source, 'host-standby');
+
+	const hostActive = logic.reconcileStandby({
+		hostSupported: true,
+		stored: { available: true, id: null, explicit: 'standby' },
+		records: fixture.records,
+		settings: fixture.settings,
+		standby: hostStandby({ active: true, standby: false, manualOverride: false, revision: 5, updatedAt: 21 }),
+	});
+	assert.equal(hostActive.activeId, 'a');
+	assert.equal(hostActive.manualStrip, false);
+	assert.equal(hostActive.localStorageAction, 'none');
+	assert.equal(hostActive.recordsMutation, null);
+	assert.equal(hostActive.companionClear, false);
+	assert.equal(hostActive.settingsApply, false);
+	assert.equal(fixture.records[0].values['companion-name'], 'Tsuki');
+
+	const disambiguated = logic.reconcileStandby({
+		hostSupported: true,
+		stored: { available: true, id: 'c', explicit: 'active' },
+		records: [{ id: 'a', values: fixture.values }, { id: 'c', values: { ...fixture.values } }],
+		settings: fixture.settings,
+		standby: hostStandby({ active: true, standby: false, manualOverride: false, revision: 2, updatedAt: 2 }),
+	});
+	assert.equal(disambiguated.activeId, 'c');
+
+	const staleId = logic.reconcileStandby({
+		hostSupported: true,
+		stored: { available: true, id: 'b', explicit: 'active' },
+		records: fixture.records,
+		settings: fixture.settings,
+		standby: hostStandby({ active: true, standby: false, manualOverride: false, revision: 2, updatedAt: 2 }),
+	});
+	assert.equal(staleId.activeId, 'a');
+
+	const malformed = logic.acceptSetStandbyResult(session, { standby: true, extra: true });
+	assert.equal(malformed.ok, false);
+	assert.equal(malformed.clearActive, false);
+	assert.equal(malformed.activeId, 'a');
+	assert.equal(malformed.localStorageAction, 'none');
+	assert.equal(malformed.recordsMutation, null);
+	assert.equal(malformed.companionClear, false);
+	assert.equal(malformed.settingsApply, false);
+});
+
+test('E_METHOD on settings.setStandby falls back to session-only standby and other errors leave the active profile', () => {
+	const fixture = standbyFixture();
+	const decision = logic.standbyMethodDecision({ code: 'E_METHOD', message: 'Unknown bridge method' });
+	assert.equal(decision.supported, false);
+	assert.equal(decision.fallback, 'session-only');
+	assert.equal(decision.clearActive, true);
+	assert.equal(decision.manualStrip, false);
+	assert.equal(decision.localStorageAction, 'write-standby');
+	assert.equal(decision.notice, 'Standby. Current Modora settings were left unchanged.');
+	assert.equal(decision.recordsMutation, null);
+	assert.equal(decision.companionClear, false);
+	assert.equal(decision.settingsApply, false);
+
+	for (const code of ['E_PARAMS', 'E_PROFILE_INVALID', 'E_PERMISSION', 'E_UNAVAILABLE', 'E_INTERNAL', 'E_TIMEOUT']) {
+		const rejected = logic.standbyMethodDecision({ code, message: 'nope' });
+		assert.equal(rejected.supported, true, code);
+		assert.equal(rejected.fallback, null, code);
+		assert.equal(rejected.clearActive, false, code);
+		assert.equal(rejected.localStorageAction, 'none', code);
+		assert.equal(rejected.recordsMutation, null, code);
+		assert.equal(rejected.companionClear, false, code);
+		assert.equal(rejected.settingsApply, false, code);
+	}
+
+	const stored = { available: true, id: 'a', explicit: 'standby' };
+	const standby = hostStandby({ active: true, standby: false, manualOverride: false, revision: 1, updatedAt: 1 });
+	const sessionOnly = logic.reconcileStandby({
+		hostSupported: false,
+		stored,
+		records: fixture.records,
+		settings: fixture.settings,
+		standby,
+	});
+	const legacy = logic.resolveActiveProfile({
+		stored,
+		records: fixture.records,
+		settings: fixture.settings,
+		standby,
+	});
+	assert.equal(sessionOnly.activeId, null);
+	assert.equal(sessionOnly.activeId, legacy.activeId);
+	assert.equal(sessionOnly.hostAuthoritative, false);
+	assert.equal(sessionOnly.recordsMutation, null);
+	assert.equal(sessionOnly.companionClear, false);
+	assert.equal(sessionOnly.settingsApply, false);
+	assert.equal(fixture.records[0].values['companion-name'], 'Tsuki');
+
+	const own = logic.classifyStandbySignal(hostStandby(), {
+		ownRequest: true,
+		activeId: 'a',
+		hostSupported: true,
+	});
+	assert.equal(own.kind, 'own-deactivate');
+	assert.equal(own.activeId, null);
+	assert.equal(own.manualStrip, false);
+	assert.equal(own.localStorageAction, 'none');
+	assert.equal(own.ownRevision, 4);
+	assert.equal(own.recordsMutation, null);
+	assert.equal(own.companionClear, false);
+	assert.equal(own.settingsApply, false);
+
+	const echo = logic.classifyStandbySignal(hostStandby(), {
+		ownRequest: false,
+		ownRevision: 4,
+		activeId: null,
+		hostSupported: true,
+	});
+	assert.equal(echo.kind, 'own-deactivate');
+	assert.equal(echo.manualStrip, false);
+
+	const external = logic.classifyStandbySignal(hostStandby({ revision: 9, updatedAt: 30 }), {
+		ownRequest: false,
+		ownRevision: 4,
+		activeId: 'a',
+		hostSupported: true,
+	});
+	assert.equal(external.kind, 'external');
+	assert.equal(external.activeId, null);
+	assert.equal(external.manualStrip, true);
+	assert.equal(external.localStorageAction, 'none');
+	assert.equal(external.stripMessage, logic.MANUAL_STRIP_MESSAGE);
+	assert.equal(external.recordsMutation, null);
+	assert.equal(external.companionClear, false);
+	assert.equal(external.settingsApply, false);
+
+	const externalLegacy = logic.classifyStandbySignal(hostStandby({ revision: 9, updatedAt: 30 }), {
+		ownRequest: false,
+		activeId: 'a',
+		hostSupported: false,
+	});
+	assert.equal(externalLegacy.kind, 'external');
+	assert.equal(externalLegacy.localStorageAction, 'write-standby');
+
+	const keep = logic.classifyStandbySignal(
+		hostStandby({ active: true, standby: false, manualOverride: false, revision: 1, updatedAt: 1 }),
+		{ ownRequest: false, activeId: 'a', hostSupported: true },
+	);
+	assert.equal(keep.kind, 'keep');
+	assert.equal(keep.manualStrip, false);
+	assert.equal(keep.activeId, 'a');
+	assert.equal(keep.recordsMutation, null);
+	assert.equal(keep.companionClear, false);
+	assert.equal(keep.settingsApply, false);
+});
+
+test('animations.preview plans a play request and maps success, rejection and E_METHOD', () => {
+	const planned = logic.planAnimationPreview('vrma_01');
+	assert.equal(planned.ok, true);
+	assert.equal(planned.method, 'animations.preview');
+	assert.deepEqual(planned.params, { id: 'vrma_01' });
+	assert.deepEqual(Object.keys(planned.params), ['id']);
+	assert.equal(planned.recordsMutation, null);
+	assert.equal(planned.companionClear, false);
+	assert.equal(planned.settingsApply, false);
+
+	const accepted = logic.acceptPreviewResult({ id: 'vrma_01', url: 'blob:secret', path: '/secret.vrma' });
+	assert.equal(accepted.ok, true);
+	assert.equal(accepted.id, 'vrma_01');
+	assert.equal(accepted.navigate, false);
+	assert.equal(Object.prototype.hasOwnProperty.call(accepted, 'url'), false);
+	assert.equal(accepted.recordsMutation, null);
+	assert.equal(accepted.companionClear, false);
+	assert.equal(accepted.settingsApply, false);
+
+	for (const id of ['', 'bad\nid', 'a'.repeat(256), 1, null]) {
+		const rejected = logic.planAnimationPreview(id);
+		assert.equal(rejected.ok, false, String(id));
+		assert.equal(rejected.method, null, String(id));
+		assert.equal(rejected.params, null, String(id));
+		assert.equal(rejected.code, 'E_PARAMS', String(id));
+		assert.equal(rejected.recordsMutation, null, String(id));
+		assert.equal(rejected.companionClear, false, String(id));
+		assert.equal(rejected.settingsApply, false, String(id));
+	}
+
+	const methodMissing = logic.previewErrorDecision({ code: 'E_METHOD', message: 'Unknown bridge method' });
+	assert.equal(methodMissing.supported, false);
+	assert.equal(methodMissing.disable, true);
+	assert.equal(methodMissing.tooltip, 'Preview is not available on this Mod Host.');
+	assert.equal(methodMissing.tooltip, logic.PREVIEW_UNSUPPORTED_TOOLTIP);
+	assert.equal(methodMissing.notice, methodMissing.tooltip);
+	assert.equal(methodMissing.recordsMutation, null);
+	assert.equal(methodMissing.companionClear, false);
+	assert.equal(methodMissing.settingsApply, false);
+
+	const cases = [
+		['E_PROFILE_INVALID', 'Unknown animation id: ghost', 'Unknown animation id: ghost'],
+		['E_PERMISSION', 'Companion profile permission is required', logic.describeError('E_PERMISSION')],
+		['E_UNAVAILABLE', 'Mod Host is unavailable', logic.describeError('E_UNAVAILABLE')],
+		['E_TIMEOUT', 'The Mod Host did not respond.', 'The Mod Host did not respond in time. Try again.'],
+		['E_INTERNAL', 'Bridge request failed', logic.describeError('E_INTERNAL')],
+	];
+	for (const [code, message, expected] of cases) {
+		const decision = logic.previewErrorDecision({ code, message });
+		assert.equal(decision.supported, true, code);
+		assert.equal(decision.disable, false, code);
+		assert.equal(decision.tooltip, '', code);
+		assert.equal(decision.notice, expected, code);
+		assert.equal(decision.notice, logic.bridgeErrorText({ code, message }), code);
+		assert.equal(decision.recordsMutation, null, code);
+		assert.equal(decision.companionClear, false, code);
+		assert.equal(decision.settingsApply, false, code);
+	}
+
+	const malformed = logic.acceptPreviewResult({ id: 'not a library id' });
+	assert.equal(malformed.ok, false);
+	assert.equal(malformed.navigate, false);
+	assert.equal(malformed.recordsMutation, null);
+	assert.equal(malformed.settingsApply, false);
+	assert.equal(malformed.companionClear, false);
+});
+
+test('personality hint says changes are saved with Save profile', () => {
+	assert.equal(logic.PERSONALITY_HINT, 'Saved when you press Save profile.');
+	assert.equal(logic.PERSONALITY_HINT.includes('leave the field'), false);
+});

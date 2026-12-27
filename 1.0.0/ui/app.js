@@ -54,7 +54,12 @@
 		saving: false,
 		notice: null,
 		dialog: null,
-		storageWarned: false
+		storageWarned: false,
+		hostStandbySupported: false,
+		ownStandbyPending: false,
+		ownStandbyRevision: null,
+		previewSupported: true,
+		previewingId: null
 	};
 
 	var pendingRequests = new Map();
@@ -139,6 +144,39 @@
 		return ok;
 	}
 
+	function applyLocalStorageAction(action, id) {
+		if (action === 'write-standby') return persistExplicit('standby', null);
+		if (action === 'write-active') return persistExplicit('active', id || null);
+		if (action === 'clear') {
+			// Host standby is authoritative. Clearing the M1 key is best-effort and
+			// must not warn that Deactivate will fail to survive Reload.
+			logic.writeActiveProfileState(safeStorage(), { explicit: null });
+			return true;
+		}
+		return false;
+	}
+
+	function standbyContext() {
+		return {
+			ownRequest: state.ownStandbyPending === true,
+			ownRevision: state.ownStandbyRevision,
+			activeId: state.activeId,
+			selectedId: state.editingId || state.selection,
+			hostSupported: state.hostStandbySupported === true,
+		};
+	}
+
+	function applyStandbyDecision(decision) {
+		if (!decision || decision.kind === 'ignore' || decision.kind === 'keep') return;
+		if (decision.recordsMutation || decision.companionClear || decision.settingsApply) return;
+		if (decision.localStorageAction) applyLocalStorageAction(decision.localStorageAction, decision.activeId);
+		if (decision.activeId !== undefined) state.activeId = decision.activeId;
+		if (decision.manualStrip !== undefined) state.manualStrip = decision.manualStrip === true;
+		if (decision.stripMessage) state.stripMessage = decision.stripMessage;
+		if (decision.ownRevision != null) state.ownStandbyRevision = decision.ownRevision;
+		if (!state.loading && !state.loadError) renderAll();
+	}
+
 	function maxRecords() {
 		if (state.screen && typeof state.screen.maxRecords === 'number' && state.screen.maxRecords > 0) {
 			return state.screen.maxRecords;
@@ -218,20 +256,13 @@
 		if (data.ok === true) pending.resolve(data.result === undefined ? null : data.result);
 		else if (data.ok === false && data.error && typeof data.error === 'object') {
 			pending.reject({ code: data.error.code, message: data.error.message });
+		} else if (data.ok === false && typeof data.code === 'string') {
+			pending.reject({ code: data.code, message: data.message });
 		} else pending.reject({ code: 'E_INTERNAL', message: 'Malformed response from the Mod Host.' });
 	}
 
 	function errorText(error) {
-		if (!error) return logic.describeError('UNKNOWN');
-		if (error.code === 'E_TIMEOUT') return 'The Mod Host did not respond in time. Try again.';
-		if (error.code === 'E_PROFILE_INVALID' && typeof error.message === 'string' && error.message.length > 0) {
-			return error.message;
-		}
-		var text = logic.describeError(error.code);
-		if ((error.code === 'UNKNOWN' || !error.code) && typeof error.message === 'string' && error.message.length > 0) {
-			return error.message;
-		}
-		return text;
+		return logic.bridgeErrorText(error);
 	}
 
 	function applyTheme(theme) {
@@ -278,16 +309,13 @@
 		state.defaultSystemPrompt = typeof snapshot.currentSettings.defaultSystemPrompt === 'string'
 			? snapshot.currentSettings.defaultSystemPrompt
 			: '';
+		if (logic.standbySnapshot(snapshot.standby)) state.hostStandbySupported = true;
 	}
 
 	function onStandbyEvent(standby) {
-		var next = logic.applyStandbyChange(session(), standby);
-		if (!next.manualStrip) return;
-		state.activeId = null;
-		state.manualStrip = true;
-		state.stripMessage = next.stripMessage || logic.MANUAL_STRIP_MESSAGE;
-		persistExplicit('standby', null);
-		if (!state.loading && !state.loadError) renderAll();
+		if (logic.standbySnapshot(standby)) state.hostStandbySupported = true;
+		var decision = logic.classifyStandbySignal(standby, standbyContext());
+		applyStandbyDecision(decision);
 	}
 
 	function onSettingsEvent(snapshot) {
@@ -333,17 +361,23 @@
 
 	function resolveActiveFromHost(snapshot) {
 		var stored = logic.readActiveProfileState(safeStorage());
-		var resolved = logic.resolveActiveProfile({
+		var standby = snapshot && snapshot.standby;
+		var supported = logic.standbySnapshot(standby) !== null;
+		if (supported) state.hostStandbySupported = true;
+		var resolved = logic.reconcileStandby({
+			hostSupported: supported,
 			stored: stored,
 			records: state.records,
 			settings: snapshot && snapshot.currentSettings,
-			standby: snapshot && snapshot.standby
+			standby: standby
 		});
 		state.activeId = resolved.activeId;
 		state.manualStrip = resolved.manualStrip === true;
 		state.stripMessage = resolved.stripMessage || logic.MANUAL_STRIP_MESSAGE;
-		if (resolved.manualStrip) persistExplicit('standby', null);
-		else if (resolved.source === 'settings-match' && resolved.activeId) persistExplicit('active', resolved.activeId);
+		if (!supported && resolved.manualStrip) applyLocalStorageAction('write-standby');
+		else if (!supported && resolved.source === 'settings-match' && resolved.activeId) {
+			applyLocalStorageAction('write-active', resolved.activeId);
+		}
 	}
 
 	function previewTabFromLocation() {
@@ -728,7 +762,7 @@
 		var area = h('textarea', { className: 'ta', attrs: { id: 'field-personality', rows: '6' } });
 		bindText(area, 'personality');
 		personality.appendChild(area);
-		personality.appendChild(h('div', { className: 'help', text: 'How your companion speaks, behaves, and sees the world. Changes save when you leave the field.' }));
+		personality.appendChild(h('div', { className: 'help', text: 'How your companion speaks, behaves, and sees the world. ' + logic.PERSONALITY_HINT }));
 		personality.appendChild(h('p', { className: 'field-error', attrs: { id: 'error-personality', role: 'alert' }, text: fieldError('personality') }));
 		right.appendChild(personality);
 		var prompt = h('section', { className: 'block' });
@@ -985,12 +1019,24 @@
 			copy.appendChild(name);
 			if (entry.description) copy.appendChild(h('div', { className: 'ed', text: entry.description }));
 			row.appendChild(copy);
+			var playAttrs = { type: 'button' };
+			if (!state.previewSupported) {
+				playAttrs.disabled = true;
+				playAttrs.title = logic.PREVIEW_UNSUPPORTED_TOOLTIP;
+			} else if (state.previewingId === entry.id) {
+				playAttrs.disabled = true;
+			}
 			var play = h('button', {
 				className: 'play',
-				attrs: { type: 'button', title: 'Preview is not available from this screen.' },
+				attrs: playAttrs,
 				text: 'Play'
 			});
 			play.insertBefore(h('i', { attrs: { 'aria-hidden': 'true' }, text: '▶' }), play.firstChild);
+			if (state.previewSupported) {
+				play.addEventListener('click', function () {
+					previewEmote(entry.id, entry.name || entry.id);
+				});
+			}
 			row.appendChild(play);
 			var toggle = h('button', {
 				className: 'sw' + (on ? '' : ' off'),
@@ -1134,13 +1180,91 @@
 
 	function deactivateSelected() {
 		if (state.busy || !selectedIsActive()) return;
-		var next = logic.deactivateProfile(session());
-		if (next.recordsMutation || next.companionClear || next.activeId !== null) return;
-		state.activeId = null;
-		state.manualStrip = false;
-		persistExplicit('standby', null);
-		state.notice = { kind: 'ok', text: 'Standby. Current Modora settings were left unchanged.' };
-		renderAll();
+		var planned = logic.planDeactivate(session());
+		if (
+			planned.recordsMutation || planned.companionClear || planned.settingsApply
+			|| planned.method !== 'settings.setStandby' || !planned.params || planned.params.standby !== true
+			|| !planned.session || planned.session.activeId !== null
+		) return;
+		state.busy = true;
+		state.ownStandbyPending = true;
+		state.notice = null;
+		renderHeader();
+		sendRequest(planned.method, planned.params).then(function (result) {
+			var accepted = logic.acceptSetStandbyResult(session(), result);
+			state.ownStandbyPending = false;
+			state.busy = false;
+			if (!accepted.ok || accepted.recordsMutation || accepted.companionClear || accepted.settingsApply || accepted.clearActive !== true) {
+				state.notice = { kind: 'error', text: errorText({ code: accepted.code || 'E_INTERNAL' }) };
+				renderAll();
+				return;
+			}
+			state.hostStandbySupported = true;
+			state.activeId = accepted.activeId;
+			state.manualStrip = accepted.manualStrip === true;
+			state.ownStandbyRevision = accepted.ownRevision;
+			applyLocalStorageAction(accepted.localStorageAction, null);
+			state.notice = { kind: 'ok', text: accepted.notice || logic.STANDBY_DEACTIVATE_NOTICE };
+			renderAll();
+		}).catch(function (error) {
+			var decision = logic.standbyMethodDecision(error);
+			state.ownStandbyPending = false;
+			state.busy = false;
+			if (decision.recordsMutation || decision.companionClear || decision.settingsApply) {
+				state.notice = { kind: 'error', text: errorText(error) };
+				renderAll();
+				return;
+			}
+			if (decision.fallback === 'session-only' && decision.clearActive) {
+				state.hostStandbySupported = false;
+				state.activeId = null;
+				state.manualStrip = false;
+				applyLocalStorageAction(decision.localStorageAction, null);
+				state.notice = { kind: 'ok', text: decision.notice || logic.STANDBY_DEACTIVATE_NOTICE };
+				renderAll();
+				return;
+			}
+			state.notice = { kind: 'error', text: errorText(error) };
+			renderAll();
+		});
+	}
+
+	function previewEmote(id, label) {
+		if (!state.previewSupported || state.previewingId) return;
+		var planned = logic.planAnimationPreview(id);
+		if (
+			!planned.ok || planned.recordsMutation || planned.companionClear || planned.settingsApply
+			|| planned.method !== 'animations.preview'
+		) {
+			state.notice = { kind: 'error', text: errorText({ code: planned.code || 'E_PARAMS' }) };
+			renderDetail();
+			return;
+		}
+		state.previewingId = id;
+		renderDetail();
+		sendRequest(planned.method, planned.params).then(function (result) {
+			var accepted = logic.acceptPreviewResult(result);
+			state.previewingId = null;
+			if (!accepted.ok || accepted.navigate || accepted.recordsMutation || accepted.companionClear || accepted.settingsApply) {
+				state.notice = { kind: 'error', text: errorText({ code: 'E_INTERNAL' }) };
+			} else {
+				state.notice = { kind: 'ok', text: 'Playing ' + label + '.' };
+			}
+			renderDetail();
+		}).catch(function (error) {
+			var decision = logic.previewErrorDecision(error);
+			state.previewingId = null;
+			if (decision.recordsMutation || decision.companionClear || decision.settingsApply) {
+				state.notice = { kind: 'error', text: errorText(error) };
+				renderDetail();
+				return;
+			}
+			if (decision.supported === false) state.previewSupported = false;
+			if (decision.notice) {
+				state.notice = { kind: decision.supported === false ? 'status' : 'error', text: decision.notice };
+			}
+			renderAll();
+		});
 	}
 
 	function requestReload() {

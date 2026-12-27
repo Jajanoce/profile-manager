@@ -1,8 +1,8 @@
 //! Offline compatibility harness for the Profile Manager package.
 //! Compiles these six REAL read-only host modules VERBATIM (no copies) from
-//! the pinned host commit 8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f of
+//! the pinned host commit 8d3678049bccc198cf7d4253fca5799338c44cba of
 //! `../../../tasks/mod-host-custom-ui`, extracted by tests/host-compat-check.sh
-//! into the gitignored `.host-compat/host-8711feb/` directory:
+//! into the gitignored `.host-compat/host-8d36780/` directory:
 //! `strict_json`, `screen`, `manifest`, `import`, `trust`, `companion`.
 //! It runs the host's own v5 parser, candidate reader, Screen/Field rules,
 //! verified `ui/` bundle file check (declared bytes and SHA-256, no symlinks
@@ -18,15 +18,15 @@
 #![allow(dead_code)]
 
 // Real host modules extracted verbatim at the pinned host commit into the
-// gitignored `.host-compat/host-8711feb` directory (../../../ relative to
+// gitignored `.host-compat/host-8d36780` directory (../../../ relative to
 // tests/host-compat/src). tests/host-compat-check.sh parses these #[path]
 // prefixes and fails if they drift from the expected extraction root.
-#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/strict_json.rs"] mod strict_json;
-#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/screen.rs"] mod screen;
-#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/manifest.rs"] mod manifest;
-#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/import.rs"] mod import;
-#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/trust.rs"] mod trust;
-#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/companion.rs"] mod companion;
+#[path = "../../../.host-compat/host-8d36780/src-tauri/src/mod_host/strict_json.rs"] mod strict_json;
+#[path = "../../../.host-compat/host-8d36780/src-tauri/src/mod_host/screen.rs"] mod screen;
+#[path = "../../../.host-compat/host-8d36780/src-tauri/src/mod_host/manifest.rs"] mod manifest;
+#[path = "../../../.host-compat/host-8d36780/src-tauri/src/mod_host/import.rs"] mod import;
+#[path = "../../../.host-compat/host-8d36780/src-tauri/src/mod_host/trust.rs"] mod trust;
+#[path = "../../../.host-compat/host-8d36780/src-tauri/src/mod_host/companion.rs"] mod companion;
 
 use companion::{AppliedSnapshot, RoleValue, SnapshotOwner, SnapshotSource};
 use import::Candidate;

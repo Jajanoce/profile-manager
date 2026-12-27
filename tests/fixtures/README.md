@@ -172,8 +172,8 @@ files, wrong SHA-256, wrong bytes, an unlisted entry and an incomplete
 `tests/host-compat-check.sh` is a separate read-only contract check, not a
 fixture runner. It extracts six real host `mod_host` Rust modules verbatim
 (`strict_json`, `screen`, `manifest`, `import`, `trust`, `companion`) at the
-pinned host commit `8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f` from
-`../../../tasks/mod-host-custom-ui` into `.host-compat/host-8711feb/`, compiles
+pinned host commit `8d3678049bccc198cf7d4253fca5799338c44cba` from
+`../../../tasks/mod-host-custom-ui` into `.host-compat/host-8d36780/`, compiles
 them offline through the harness in `tests/host-compat/` and validates
 `1.0.0/mod.json` (schemaVersion 5, hostApi, capabilities, the `ui` bundle and
 verified files through `import::Candidate::read`/`verify_ui_bundle`, 8

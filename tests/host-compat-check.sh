@@ -2,9 +2,9 @@
 # Real host-contract compatibility check for the Profile Manager 1.0.0 package.
 #
 # Mode: cargo-harness (offline). Extracts six REAL read-only host modules
-# verbatim at pinned commit 8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f of the
+# verbatim at pinned commit 8d3678049bccc198cf7d4253fca5799338c44cba of the
 # read-only host reference (default ../../../tasks/mod-host-custom-ui) into
-# the gitignored .host-compat/host-8711feb/ directory via `git show`:
+# the gitignored .host-compat/host-8d36780/ directory via `git show`:
 # strict_json, screen, manifest, import, trust, companion. It then runs the
 # host v5 parser, Candidate::read + verify_ui_bundle (declared ui file lengths,
 # SHA-256, symlinks and undeclared files), Screen/Field rules and companion
@@ -32,7 +32,7 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 cd "$root" || exit 1
-expected_host_head=8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f
+expected_host_head=8d3678049bccc198cf7d4253fca5799338c44cba
 manifest=1.0.0/mod.json
 self_test_only=0
 
@@ -193,12 +193,12 @@ $offline_out"
 
 self_test_harness_host_path() {
     printf '== harness host-path parser self-test ==\n'
-    good_src='#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/a.rs"] mod a;
-#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/b.rs"] mod b;'
+    good_src='#[path = "../../../.host-compat/host-8d36780/src-tauri/src/mod_host/a.rs"] mod a;
+#[path = "../../../.host-compat/host-8d36780/src-tauri/src/mod_host/b.rs"] mod b;'
     prefix=$(harness_host_prefix "$good_src") || fail "harness-path self-test: shared host prefix was rejected"
-    [ "$prefix" = '../../../.host-compat/host-8711feb' ] || fail "harness-path self-test: unexpected prefix [$prefix]"
+    [ "$prefix" = '../../../.host-compat/host-8d36780' ] || fail "harness-path self-test: unexpected prefix [$prefix]"
     printf '  ok: shared #[path] host prefix accepted -> %s\n' "$prefix"
-    bad_src='#[path = "../../../.host-compat/host-8711feb/src-tauri/src/mod_host/a.rs"] mod a;
+    bad_src='#[path = "../../../.host-compat/host-8d36780/src-tauri/src/mod_host/a.rs"] mod a;
 #[path = "../../../other-host/src-tauri/src/mod_host/b.rs"] mod b;'
     rc=0
     bad_msg=$(harness_host_prefix "$bad_src" 2>&1) || rc=$?
@@ -209,14 +209,14 @@ self_test_harness_host_path() {
     non_host_msg=$(harness_host_prefix "$non_host_src" 2>&1) || rc=$?
     [ "$rc" -ne 0 ] || fail "harness-path self-test: non-host #[path] was accepted"
     printf '  ok: non-host #[path] rejected (exit %s) -> %s\n' "$rc" "${non_host_msg#FAIL: }"
-    non_layout_src='#[path = "../../../.host-compat/host-8711feb/a.rs"] mod a;'
+    non_layout_src='#[path = "../../../.host-compat/host-8d36780/a.rs"] mod a;'
     rc=0
     non_layout_msg=$(harness_host_prefix "$non_layout_src" 2>&1) || rc=$?
     [ "$rc" -ne 0 ] || fail "harness-path self-test: #[path] outside /src-tauri/src/mod_host/ was accepted"
     printf '  ok: #[path] outside /src-tauri/src/mod_host/ rejected (exit %s) -> %s\n' "$rc" "${non_layout_msg#FAIL: }"
-    extra_src='#[path = "../../../.host-compat/host-8711feb/nested/src-tauri/src/mod_host/helper.rs"] mod helper;'
+    extra_src='#[path = "../../../.host-compat/host-8d36780/nested/src-tauri/src/mod_host/helper.rs"] mod helper;'
     prefix=$(harness_host_prefix "$extra_src") || fail "harness-path self-test: path with an extra segment was rejected"
-    [ "$prefix" = '../../../.host-compat/host-8711feb/nested' ] || fail "harness-path self-test: extra segment misparsed, got prefix [$prefix]"
+    [ "$prefix" = '../../../.host-compat/host-8d36780/nested' ] || fail "harness-path self-test: extra segment misparsed, got prefix [$prefix]"
     printf '  ok: extra segment keeps the host prefix -> %s\n' "$prefix"
 }
 
@@ -262,7 +262,7 @@ host_ref=${HOST_REF_DIR:-../../../tasks/mod-host-custom-ui}
 host=$(cd "$host_ref" && pwd -P) || env_fail "cannot resolve host reference directory: $host_ref"
 GIT_OPTIONAL_LOCKS=0 git -C "$host" rev-parse --is-inside-work-tree >/dev/null 2>&1 || env_fail "host reference path is not a Git checkout: $host"
 head=$(GIT_OPTIONAL_LOCKS=0 git -C "$host" rev-parse HEAD 2>/dev/null) || env_fail "cannot read host HEAD at $host"
-[ "$head" = "$expected_host_head" ] || env_fail "host HEAD is $head, expected pinned $expected_host_head (8711feb)"
+[ "$head" = "$expected_host_head" ] || env_fail "host HEAD is $head, expected pinned $expected_host_head (8d36780)"
 
 host_status() { GIT_OPTIONAL_LOCKS=0 git -C "$host" status --short; }
 schema_path="$host/src-tauri/gen/schemas/acl-manifests.json"
@@ -283,7 +283,7 @@ LC_ALL=C sha256sum -c SHA256SUMS || fail "SHA256SUMS does not match the package 
     fail "1.0.0/mod.json changed during the integrity check"
 
 printf '== extract read-only committed host sources at %s ==\n' "$expected_host_head"
-extract_root="$root/.host-compat/host-8711feb"
+extract_root="$root/.host-compat/host-8d36780"
 extract_mod_dir="$extract_root/src-tauri/src/mod_host"
 mkdir -p "$extract_mod_dir" || fail "cannot create host extraction directory: $extract_mod_dir"
 for module in strict_json.rs screen.rs manifest.rs import.rs trust.rs companion.rs; do

@@ -958,6 +958,333 @@
 		return false;
 	}
 
+	var PERSONALITY_HINT = 'Saved when you press Save profile.';
+	var PREVIEW_UNSUPPORTED_TOOLTIP = 'Preview is not available on this Mod Host.';
+	var STANDBY_DEACTIVATE_NOTICE = 'Standby. Current Modora settings were left unchanged.';
+	var PREVIEW_ID_PATTERN = /^[a-z0-9_-]{1,64}$/i;
+	var MAX_PREVIEW_ID_LENGTH = 255;
+
+	function isSafeRevision(value) {
+		return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+	}
+
+	function isUpdatedAt(value) {
+		return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+	}
+
+	function standbySnapshot(value) {
+		if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+		if (typeof value.active !== 'boolean' || typeof value.standby !== 'boolean' || typeof value.manualOverride !== 'boolean') {
+			return null;
+		}
+		if (!isSafeRevision(value.revision) || !isUpdatedAt(value.updatedAt)) return null;
+		return {
+			active: value.active,
+			standby: value.standby,
+			manualOverride: value.manualOverride,
+			revision: value.revision,
+			updatedAt: value.updatedAt,
+		};
+	}
+
+	function planDeactivate(session) {
+		var next = deactivateProfile(session);
+		return {
+			method: 'settings.setStandby',
+			params: { standby: true },
+			session: next,
+			recordsMutation: null,
+			companionClear: false,
+			settingsApply: false,
+		};
+	}
+
+	function acceptSetStandbyResult(session, result) {
+		var current = session && typeof session === 'object' ? session : {};
+		var state = standbySnapshot(result);
+		if (!state) {
+			return {
+				ok: false,
+				code: 'E_INTERNAL',
+				clearActive: false,
+				activeId: current.activeId == null ? null : current.activeId,
+				manualStrip: false,
+				localStorageAction: 'none',
+				ownRevision: null,
+				notice: null,
+				standby: null,
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+			};
+		}
+		return {
+			ok: true,
+			clearActive: state.active !== true,
+			activeId: state.active === true ? (current.activeId == null ? null : current.activeId) : null,
+			manualStrip: false,
+			localStorageAction: 'clear',
+			ownRevision: state.revision,
+			notice: STANDBY_DEACTIVATE_NOTICE,
+			standby: state,
+			recordsMutation: null,
+			companionClear: false,
+			settingsApply: false,
+		};
+	}
+
+	function standbyMethodDecision(error) {
+		var code = error && typeof error.code === 'string' ? error.code : 'UNKNOWN';
+		if (code === 'E_METHOD') {
+			return {
+				supported: false,
+				fallback: 'session-only',
+				clearActive: true,
+				manualStrip: false,
+				localStorageAction: 'write-standby',
+				notice: STANDBY_DEACTIVATE_NOTICE,
+				code: code,
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+			};
+		}
+		return {
+			supported: true,
+			fallback: null,
+			clearActive: false,
+			manualStrip: false,
+			localStorageAction: 'none',
+			notice: null,
+			code: code,
+			recordsMutation: null,
+			companionClear: false,
+			settingsApply: false,
+		};
+	}
+
+	function reconcileStandby(options) {
+		var opts = options && typeof options === 'object' ? options : {};
+		var host = standbySnapshot(opts.standby);
+		if (opts.hostSupported !== true || host === null) {
+			var legacy = resolveActiveProfile(opts);
+			return {
+				activeId: legacy.activeId == null ? null : legacy.activeId,
+				manualStrip: legacy.manualStrip === true,
+				stripMessage: legacy.stripMessage || '',
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+				source: legacy.source || 'none',
+				hostAuthoritative: false,
+				localStorageAction: 'none',
+			};
+		}
+		if (host.standby === true || host.manualOverride === true) {
+			return {
+				activeId: null,
+				manualStrip: true,
+				stripMessage: MANUAL_STRIP_MESSAGE,
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+				source: 'host-standby',
+				hostAuthoritative: true,
+				localStorageAction: 'none',
+			};
+		}
+		if (host.active === true) {
+			var stored = opts.stored && typeof opts.stored === 'object'
+				? opts.stored
+				: { available: false, id: null, explicit: null };
+			if (stored.available && stored.explicit === 'active' && typeof stored.id === 'string') {
+				var onlyStored = Array.isArray(opts.records)
+					? opts.records.filter(function (record) { return record && record.id === stored.id; })
+					: [];
+				if (findProfileMatchingSettings(onlyStored, opts.settings) === stored.id) {
+					return {
+						activeId: stored.id,
+						manualStrip: false,
+						stripMessage: '',
+						recordsMutation: null,
+						companionClear: false,
+						settingsApply: false,
+						source: 'host-active-stored',
+						hostAuthoritative: true,
+						localStorageAction: 'none',
+					};
+				}
+			}
+			var matched = findProfileMatchingSettings(opts.records, opts.settings);
+			return {
+				activeId: matched,
+				manualStrip: false,
+				stripMessage: '',
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+				source: matched ? 'settings-match' : 'none',
+				hostAuthoritative: true,
+				localStorageAction: 'none',
+			};
+		}
+		return {
+			activeId: null,
+			manualStrip: false,
+			stripMessage: '',
+			recordsMutation: null,
+			companionClear: false,
+			settingsApply: false,
+			source: 'host-inactive',
+			hostAuthoritative: true,
+			localStorageAction: 'none',
+		};
+	}
+
+	function classifyStandbySignal(standby, context) {
+		var ctx = context && typeof context === 'object' ? context : {};
+		var state = standbySnapshot(standby);
+		if (!state) {
+			return {
+				kind: 'ignore',
+				activeId: ctx.activeId == null ? null : ctx.activeId,
+				manualStrip: false,
+				localStorageAction: 'none',
+				ownRevision: null,
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+			};
+		}
+		var own = ctx.ownRequest === true
+			|| (ctx.ownRevision != null && state.revision === ctx.ownRevision && state.standby === true);
+		if (own) {
+			return {
+				kind: 'own-deactivate',
+				activeId: state.active === true ? (ctx.activeId == null ? null : ctx.activeId) : null,
+				manualStrip: false,
+				localStorageAction: 'none',
+				ownRevision: state.revision,
+				standby: state,
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+			};
+		}
+		var applied = applyStandbyChange({
+			selectedId: ctx.selectedId == null ? null : ctx.selectedId,
+			activeId: ctx.activeId == null ? null : ctx.activeId,
+		}, state);
+		if (!applied.manualStrip) {
+			return {
+				kind: 'keep',
+				activeId: applied.activeId,
+				manualStrip: false,
+				localStorageAction: 'none',
+				ownRevision: null,
+				standby: state,
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+			};
+		}
+		return {
+			kind: 'external',
+			activeId: null,
+			manualStrip: true,
+			stripMessage: applied.stripMessage,
+			localStorageAction: ctx.hostSupported === true ? 'none' : 'write-standby',
+			ownRevision: null,
+			standby: state,
+			recordsMutation: null,
+			companionClear: false,
+			settingsApply: false,
+		};
+	}
+
+	function planAnimationPreview(id) {
+		if (typeof id !== 'string' || id.length === 0 || id.length > MAX_PREVIEW_ID_LENGTH || CONTROL_CHARS.test(id)) {
+			return {
+				ok: false,
+				code: 'E_PARAMS',
+				method: null,
+				params: null,
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+			};
+		}
+		return {
+			ok: true,
+			method: 'animations.preview',
+			params: { id: id },
+			recordsMutation: null,
+			companionClear: false,
+			settingsApply: false,
+		};
+	}
+
+	function acceptPreviewResult(result) {
+		var id = result && typeof result === 'object' ? result.id : null;
+		if (typeof id !== 'string' || !PREVIEW_ID_PATTERN.test(id)) {
+			return {
+				ok: false,
+				id: null,
+				navigate: false,
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+			};
+		}
+		return {
+			ok: true,
+			id: id,
+			navigate: false,
+			recordsMutation: null,
+			companionClear: false,
+			settingsApply: false,
+		};
+	}
+
+	function bridgeErrorText(error) {
+		if (!error) return describeError('UNKNOWN');
+		if (error.code === 'E_TIMEOUT') return 'The Mod Host did not respond in time. Try again.';
+		if (error.code === 'E_PROFILE_INVALID' && typeof error.message === 'string' && error.message.length > 0) {
+			return error.message;
+		}
+		var text = describeError(error.code);
+		if ((error.code === 'UNKNOWN' || !error.code) && typeof error.message === 'string' && error.message.length > 0) {
+			return error.message;
+		}
+		return text;
+	}
+
+	function previewErrorDecision(error) {
+		var code = error && typeof error.code === 'string' ? error.code : 'UNKNOWN';
+		if (code === 'E_METHOD') {
+			return {
+				supported: false,
+				disable: true,
+				tooltip: PREVIEW_UNSUPPORTED_TOOLTIP,
+				notice: PREVIEW_UNSUPPORTED_TOOLTIP,
+				code: code,
+				recordsMutation: null,
+				companionClear: false,
+				settingsApply: false,
+			};
+		}
+		return {
+			supported: true,
+			disable: false,
+			tooltip: '',
+			notice: bridgeErrorText(error),
+			code: code,
+			recordsMutation: null,
+			companionClear: false,
+			settingsApply: false,
+		};
+	}
+
 	return {
 		STRING_FIELDS: STRING_FIELDS,
 		ID_SET_FIELDS: ID_SET_FIELDS,
@@ -1004,5 +1331,18 @@
 		findProfileMatchingSettings: findProfileMatchingSettings,
 		profileRowMeta: profileRowMeta,
 		profileDirty: profileDirty,
+		PERSONALITY_HINT: PERSONALITY_HINT,
+		PREVIEW_UNSUPPORTED_TOOLTIP: PREVIEW_UNSUPPORTED_TOOLTIP,
+		STANDBY_DEACTIVATE_NOTICE: STANDBY_DEACTIVATE_NOTICE,
+		standbySnapshot: standbySnapshot,
+		planDeactivate: planDeactivate,
+		acceptSetStandbyResult: acceptSetStandbyResult,
+		standbyMethodDecision: standbyMethodDecision,
+		reconcileStandby: reconcileStandby,
+		classifyStandbySignal: classifyStandbySignal,
+		planAnimationPreview: planAnimationPreview,
+		acceptPreviewResult: acceptPreviewResult,
+		bridgeErrorText: bridgeErrorText,
+		previewErrorDecision: previewErrorDecision,
 	};
 });

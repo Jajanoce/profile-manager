@@ -186,8 +186,8 @@
     "files": [
       {
         "path": "ui/app.js",
-        "sha256": "fcb63c744171c9c133662e9088897aed155233da2ccba8fcbcb88696c172213b",
-        "bytes": 53363
+        "sha256": "5ed0e4d307de02349f1bb3f1e118f86e63d3cf58518ad74ddc7b0e0bd8256ca9",
+        "bytes": 58251
       },
       {
         "path": "ui/index.html",
@@ -196,8 +196,8 @@
       },
       {
         "path": "ui/logic.js",
-        "sha256": "c1826b25acd9bda809c563cb3a07df00fb6cc3fca00cb8d0a53c70b54039e5af",
-        "bytes": 39826
+        "sha256": "6407cea329804d3aa23bb1bfdf830f48b8be20a2ead964041a9e15ecf2d032e8",
+        "bytes": 49409
       },
       {
         "path": "ui/styles.css",

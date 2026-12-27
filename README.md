@@ -36,11 +36,11 @@ sha256sum -c SHA256SUMS
   listed, non-deterministic order or a stale `SHA256SUMS`.
 - `tests/host-compat-check.sh` runs mode `cargo-harness` against the read-only
   host reference at pinned commit
-  `8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f` (default
+  `8d3678049bccc198cf7d4253fca5799338c44cba` (default
   `../../../tasks/mod-host-custom-ui`). It extracts six real host modules
   verbatim (`strict_json`, `screen`, `manifest`, `import`, `trust`,
   `companion`) with `git show <pinned-commit>:<path>` into the gitignored
-  `.host-compat/host-8711feb/` directory, never writing, building or creating
+  `.host-compat/host-8d36780/` directory, never writing, building or creating
   files inside the host worktree, and compiles them offline. It runs the host
   v5 parser and `import::Candidate::read`/`verify_ui_bundle` (declared UI file
   lengths and SHA-256, no symlinks or undeclared files under `ui/`), plus the
@@ -61,14 +61,14 @@ sha256sum -c SHA256SUMS
   self-tests the hash helper, the build-failure classifier, the harness
   host-path parser and the extraction path drift helper, and requires the
   `#[path]` prefix in `tests/host-compat/src/main.rs` to resolve to
-  `.host-compat/host-8711feb`. `HOST_REF_DIR` defaults to
+  `.host-compat/host-8d36780`. `HOST_REF_DIR` defaults to
   `../../../tasks/mod-host-custom-ui` and must resolve to a Git checkout whose
   HEAD is the pinned commit.
   Only these prerequisite/state failures print `ENVIRONMENT FAIL:` (exit
   non-zero, not a manifest or contract failure): missing or unresolvable host
   reference directory (`HOST_REF_DIR` or the default relative path); host path
   not being a Git checkout; unreadable host HEAD; host HEAD different from the
-  pinned `8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f`; missing `cargo` on `PATH`;
+  pinned `8d3678049bccc198cf7d4253fca5799338c44cba`; missing `cargo` on `PATH`;
   and an offline cargo cache/registry failure for the pinned crates declared
   in `tests/host-compat/Cargo.toml` (remedy on a networked machine:
   `cargo fetch --manifest-path tests/host-compat/Cargo.toml`). Rustc compile
@@ -87,24 +87,37 @@ profile>` with an Active badge or `Standby — No active profile`. There is no
 It uses the `modora-mod-ui` v1 postMessage bridge: `records.load`,
 `records.create`, `records.edit`, `records.delete`, `records.select`,
 `settings.get`, `settings.catalog`, `settings.apply`, `settings.standby`,
-`theme.get`, `ui.reload`, plus `theme.changed`, `settings.changed` and
-`standby.changed`. Clicking a profile only selects it. **Activate** sends
-`settings.apply` with the six profile blocks. **Save profile** writes the
-record and does not apply it. **Deactivate** clears the mod's active-profile
-id, shows Standby, and does not edit or create a record, call `companion.clear`,
-or change current Modora settings. `settings.standby` is read-only; there is
-no bridge method that puts the host into standby.
+`settings.setStandby`, `animations.preview`, `theme.get`, `ui.reload`, plus
+`theme.changed`, `settings.changed` and `standby.changed`. Clicking a profile
+only selects it. **Activate** sends `settings.apply` with the six profile
+blocks; the host clears standby on apply. **Save profile** writes the record
+and does not apply it. **Deactivate** sends `settings.setStandby` with
+`{ standby: true }`. It does not create, edit or delete a record, call
+`settings.apply` or `companion.clear`, or change companion, TTS, avatar or
+animation settings. The host persists that manual standby, so Reload stays
+Standby. **Play** on an emote sends `animations.preview` with `{ id }`. The
+host plays that animation and navigates to the companion view. A rejection
+(`E_PROFILE_INVALID`, `E_PERMISSION`, `E_UNAVAILABLE`, timeout and the other
+non-method errors) shows a dismissible notice and does not navigate from this
+screen. If the host answers `E_METHOD` (older host), Play stays disabled with
+"Preview is not available on this Mod Host." and Deactivate falls back to the
+session-only path below.
 
-The active-profile id is not a record field. The screen tries
-`localStorage` key `modora.profile-manager.active-profile` (`{ id, explicit }`
-where `explicit` is `active` or `standby`), guarded with try/catch. The host
-iframe is `sandbox="allow-scripts"` (opaque origin), so that write throws and
-the screen degrades. An explicit stored standby is kept. If storage is empty or
-unavailable, Activate is re-derived by matching `settings.get` to exactly one
-saved profile when the host reports active and not standby/manualOverride. An
-explicit Deactivate may not survive Reload when storage throws. A host `standby.standby` or `manualOverride` always clears the active
-id and shows "Manual change detected in Modora Settings. Your saved profiles
-were not modified." Saved profiles are not overwritten.
+The active-profile id is not a record field. When `settings.get` includes a
+standby state, that host state is the source of truth: `standby` or
+`manualOverride` keeps Standby across Reload even if `localStorage` is
+unavailable, and a stale stored standby cannot override a host `active: true`.
+The old `localStorage` key `modora.profile-manager.active-profile`
+(`{ id, explicit }` where `explicit` is `active` or `standby`) is cleared after
+a successful `settings.setStandby` and is not written as the standby record.
+It remains only for the `E_METHOD` fallback and for disambiguating two saved
+profiles that match the same applied settings. That write is guarded with
+try/catch. The host iframe is `sandbox="allow-scripts"` (opaque origin), so
+the fallback write throws and an explicit Deactivate may not survive Reload
+on an older host. A host `standby.changed` or `settings.changed` standby that
+is not this screen's own Deactivate echo still clears the active id and shows
+"Manual change detected in Modora Settings. Your saved profiles were not
+modified." Saved profiles are not overwritten.
 
 Record fields keep the original nine (`display-name`, `character-brief`,
 `voice-id`, `avatar-id`, `idle-set`, `thinking-clip`, `gesture-set`,

@@ -20,7 +20,7 @@ do not rewrite history, tags or `1.0.0/mod.json` bytes unintentionally.
 - **Do not write to the host reference or `core/`.** The host reference
   (`../../../tasks/mod-host-custom-ui`) is a read-only source for the
   compatibility harness at pinned commit
-  `8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f`; neither it nor `core/` may be
+  `8d3678049bccc198cf7d4253fca5799338c44cba`; neither it nor `core/` may be
   modified, built in place, or have files created inside them.
 - Do not commit generated `.host-compat/` build/extraction output or
   `tests/host-compat/Cargo.lock` (both are ignored).
@@ -36,7 +36,7 @@ sh tests/package-validate.sh
 sh tests/ui-manifest-sync.sh --check
 ```
 
-When the read-only host reference checkout at the pinned `8711febb` commit and
+When the read-only host reference checkout at the pinned `8d36780` commit and
 an offline Cargo cache for the crates declared in `tests/host-compat/Cargo.toml`
 are available, also run the real host-contract check:
 
@@ -45,7 +45,7 @@ sh tests/host-compat-check.sh
 ```
 
 `HOST_REF_DIR` may point to another path only if it resolves to a Git checkout
-whose HEAD is the pinned commit `8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f`. The
+whose HEAD is the pinned commit `8d3678049bccc198cf7d4253fca5799338c44cba`. The
 script self-tests its helpers with `sh tests/host-compat-check.sh --self-test`
 (or `--self-test-hash`). CI runs `node --test tests/ui-logic.test.mjs` and
 `tests/package-validate.sh`, because the host-compat check needs the host

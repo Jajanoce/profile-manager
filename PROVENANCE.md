@@ -49,7 +49,7 @@ old contract target and its host-compat reference; see the current `README.md`,
   `companion.profile`
 - Host API range: `1.0.0` to `1.0.0`
 - Package contract target: host commit
-  `8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f`
+  `8d3678049bccc198cf7d4253fca5799338c44cba`
   (`tasks/mod-host-custom-ui`, branch `feat/mod-host-custom-ui`)
 - Own UI bundle: `1.0.0/ui/**` (HTML, CSS and JavaScript), with `ui.entry`
   `ui/index.html`, every bundle file declared in `ui.files` with lowercase
@@ -95,7 +95,7 @@ integrity (`SHA256SUMS` covering `1.0.0/mod.json` and `1.0.0/ui/**`), the v5
 manifest/ui shape, UI/manifest/sum sync (`tests/ui-manifest-sync.sh --check`)
 and the negative fixtures; `tests/host-compat-check.sh` extracts six real host
 modules at the pinned host commit
-`8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f`, compiles them offline and runs the
+`8d3678049bccc198cf7d4253fca5799338c44cba`, compiles them offline and runs the
 host v5 parser and `import::Candidate::read`/`verify_ui_bundle` on the package,
 while requiring unchanged host status/schema and package bytes. Desktop
 install, approval, activation, profile application, turn projection and the UI

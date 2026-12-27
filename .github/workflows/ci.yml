@@ -18,7 +18,7 @@ jobs:
 
       # tests/host-compat-check.sh is not run in CI: it needs the read-only
       # host reference checkout at ../../../tasks/mod-host-custom-ui at the
-      # pinned commit 8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f, plus a local
+      # pinned commit 8d3678049bccc198cf7d4253fca5799338c44cba, plus a local
       # cargo cache; it extracts committed host sources into .host-compat/.
       - name: Validate UI logic
         run: node --test tests/ui-logic.test.mjs

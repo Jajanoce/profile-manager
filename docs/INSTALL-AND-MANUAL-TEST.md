@@ -1,7 +1,7 @@
 # Install and manual test guide — Profile Manager
 
 Documentation based on the task specification and read-only inspection of the
-host reference at `8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f`
+host reference at `8d3678049bccc198cf7d4253fca5799338c44cba`
 (`tasks/mod-host-custom-ui`, branch `feat/mod-host-custom-ui`). **No desktop UI
 step here was executed by this repository**: `node --test
 tests/ui-logic.test.mjs` exercises the pure UI logic, `tests/package-validate.sh`
@@ -24,7 +24,7 @@ intentional UI change.
 ## 1. Prerequisites
 
 - Desktop Modora host build at commit
-  `8711febb5527c8e9d2ab0c7ce8232da3a1cfb73f` (v5 manifest parser,
+  `8d3678049bccc198cf7d4253fca5799338c44cba` (v5 manifest parser,
   `modora-mod://` UI protocol, `modora-mod-ui` v1 postMessage bridge).
 - Isolated Modora profile; `1.0.0/mod.json`, `1.0.0/ui/**` and `SHA256SUMS`
   unmodified (reformatting changes the manifest digest).
@@ -72,14 +72,16 @@ The UI must not use inline scripts, `eval`, `fetch`, XHR or external network
 resources; all JS and CSS belong in files under `1.0.0/ui/` listed in
 `ui.files`.
 
-The iframe uses the `modora-mod-ui` v1 postMessage bridge. The M1 screen
+The iframe uses the `modora-mod-ui` v1 postMessage bridge. The screen
 calls `records.load`, `records.create`, `records.edit`, `records.delete`,
 `records.select`, `settings.get`, `settings.catalog`, `settings.apply`,
-`settings.standby`, `theme.get` and `ui.reload`. It listens for
-`theme.changed`, `settings.changed` and `standby.changed`. Record writes carry
-`expectedRevision`. `settings.apply` params are the profile object itself, not
-a wrapper. The screen does not call `companion.clear` for Deactivate and does
-not call `companion.apply`.
+`settings.standby`, `settings.setStandby`, `animations.preview`, `theme.get`
+and `ui.reload`. It listens for `theme.changed`, `settings.changed` and
+`standby.changed`. Record writes carry `expectedRevision`. `settings.apply`
+params are the profile object itself, not a wrapper. `settings.setStandby`
+params are exactly `{ standby: boolean }`. `animations.preview` params are
+exactly `{ id: string }`. The screen does not call `companion.clear` for
+Deactivate and does not call `companion.apply`.
 
 Expected UI (approved SEÑAL / V3 screen; the host already draws the top bar,
 so the mod does not repeat it):
@@ -101,12 +103,25 @@ so the mod does not repeat it):
   TTS provider / model / voice. Animations: idle checkboxes (at most 64, keep
   at least one checked), thinking dropdown, emote ON/OFF toggles (at most 64).
   No manual Add box and no chip list.
-- **Save profile** writes the record only. **Activate** calls `settings.apply`
-  with that saved profile's six blocks. **Deactivate** clears the mod's
-  active-profile state and leaves Modora settings unchanged.
+- **Save profile** writes the record only. Personality help reads "Saved when
+  you press Save profile." **Activate** calls `settings.apply` with that saved
+  profile's six blocks; the host clears standby on apply. **Deactivate** calls
+  `settings.setStandby` with `{ standby: true }`, shows Standby, and does not
+  create, edit or delete a profile or call `settings.apply` / `companion.clear`.
+  Reload keeps that Standby because the host persists it. An older host that
+  answers `E_METHOD` falls back to the session-only `localStorage` attempt,
+  which the sandboxed iframe rejects, so Deactivate may not survive Reload
+  there.
+- **Play** on an emote calls `animations.preview` with that emote's `{ id }`.
+  The host plays it and navigates to the companion view. A rejection shows a
+  dismissible notice and does not navigate from this screen. `E_METHOD`
+  disables Play and sets the tooltip "Preview is not available on this Mod Host."
 - When the host reports `standby` or `manualOverride`, the active state clears
   and the info strip reads "Manual change detected in Modora Settings. Your
-  saved profiles were not modified."
+  saved profiles were not modified." This screen's own Deactivate echo does
+  not show that strip; a later Reload of a persisted host standby does, because
+  the host state does not distinguish this screen's Deactivate from a Settings
+  edit.
 - Theme: `theme.get` plus `theme.changed`. Light and dark both use the SEÑAL
   tokens, with the prototype fallbacks when a host token is missing.
 
@@ -116,8 +131,11 @@ fields were added with empty defaults: `companion-name` (string 255), `notes`
 (string 2048), `personality` (text 8192), `system-prompt` (text 8192),
 `tts-provider` / `tts-model` / `tts-voice` / `avatar-ref` / `thinking-id`
 (string 2048), `idle-pool` and `enabled-emotes` (id-set 64/64). Companion role
-mappings are unchanged. Active-profile id is not a field; see the README for
-the sandboxed `localStorage` attempt and the settings-match fallback.
+mappings are unchanged. Active-profile id is not a field. On a host that
+returns `settings.standby`, that host state is the source of truth and the old
+`localStorage` key is cleared after a successful `settings.setStandby`. The
+sandboxed `localStorage` attempt remains only the `E_METHOD` fallback; see the
+README.
 
 The manual cases in §4 below were written for the earlier companion-projection
 screen (`companion.apply` / `companion.clear`, catalog.voices chips). They are
@@ -255,7 +273,7 @@ path. This repository still does not install or run that UI.
    `<app-data>/mods/v1/packages/modora.profile-manager/1.0.0/mod.json` instead
    marks the mod **Disabled** with the bytes-changed message.)
 
-## Sources (host@8711febb, read-only)
+## Sources (host@8d36780, read-only)
 
 - `src-tauri/src/mod_host/manifest.rs` — v5 manifest parser, `UiSpec`/`UiFile`
   validation (entry `.html` under `ui/`, allowed lowercase extensions, sorted
@@ -267,8 +285,11 @@ path. This repository still does not install or run that UI.
 - `src-tauri/src/mod_host/ui_protocol.rs` — read-only `modora-mod` protocol,
   URL mapping, strict CSP and response headers.
 - `src/lib/services/mod-host/ui-bridge.ts`,
-  `src/lib/services/mod-host/ui-bridge-deps.ts` — `modora-mod-ui` v1 methods,
-  theme/catalog wiring, `theme.changed`, `E_TAKEOVER`/`E_OWNER` and revision
+  `src/lib/services/mod-host/ui-bridge-deps.ts`,
+  `animation-preview.ts`, `profile-standby.ts` and
+  `profile-settings-service.ts` — `modora-mod-ui` v1 methods, including
+  `settings.setStandby` and `animations.preview`, theme/catalog wiring,
+  `theme.changed`, `standby.changed`, `E_TAKEOVER`/`E_OWNER` and revision
   checks.
 - `src/routes/app/settings/mods/+page.svelte`,
   `src/routes/app/settings/mods/screen-entry.ts`,
