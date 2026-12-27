@@ -21,7 +21,7 @@ html[data-theme="dark"] {
 	--edge:#3C3B36; --in-edge:rgba(236,234,228,.16); --hairline:rgba(236,234,228,.09);
 	--hover-tint:rgba(236,234,228,.06);
 	--plate:#3A3933; --seam:#0A0A09; --z-ink:#CFCBC2;
-	--signal:#FF5A1F; --signal-hi:#FF6E38; --signal-text:#FF7A47; --on-signal:#111110;
+	--signal-text:#FF7A47; --on-signal:#111110;
 	--ok-text:#34D399; --danger-text:#FF777A;
 	--thumb-bg:#1C1C1A; --thumb-ink:#6E6B63;
 }
@@ -48,20 +48,20 @@ button:disabled{opacity:.45;cursor:default}
 .btn-danger-text,
 .tab,
 .acard,
-.pitem,
+.prow,
 .play{cursor:pointer;user-select:none;-webkit-user-select:none}
 .btn:hover:not(:disabled){background:var(--l3)}
 .btn-primary:hover:not(:disabled){background:var(--signal-hi)}
 .btn-danger-text:hover:not(:disabled),
 .tab:hover:not(:disabled),
-.pitem:hover:not(:disabled){background:var(--hover-tint)}
+.prow:hover:not(:disabled):not(.sel):not(.act){background:var(--hover-tint)}
 .acard:hover:not(:disabled),
 .play:hover:not(:disabled){background:var(--l3)}
 .btn:active:not(:disabled),
 .btn-danger-text:active:not(:disabled),
 .tab:active:not(:disabled),
 .acard:active:not(:disabled),
-.pitem:active:not(:disabled),
+.prow:active:not(:disabled),
 .play:active:not(:disabled){box-shadow:none;transform:translate(2px, 2px)}
 
 .head{flex:none;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding-bottom:14px}
