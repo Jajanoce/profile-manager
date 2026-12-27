@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const logic = require('../1.0.0/ui/logic.js');
@@ -1092,4 +1095,62 @@ test('animations.preview plans a play request and maps success, rejection and E_
 test('personality hint says changes are saved with Save profile', () => {
 	assert.equal(logic.PERSONALITY_HINT, 'Saved when you press Save profile.');
 	assert.equal(logic.PERSONALITY_HINT.includes('leave the field'), false);
+});
+
+function cssBlock(css, selector) {
+	const start = css.indexOf(selector);
+	assert.notEqual(start, -1, selector);
+	const open = css.indexOf('{', start);
+	assert.notEqual(open, -1, selector);
+	let depth = 0;
+	for (let i = open; i < css.length; i++) {
+		if (css[i] === '{') depth += 1;
+		else if (css[i] === '}') {
+			depth -= 1;
+			if (depth === 0) return css.slice(open + 1, i);
+		}
+	}
+	assert.fail(`unclosed ${selector}`);
+}
+
+function cssToken(block, name) {
+	const match = block.match(new RegExp(`${name}\\s*:\\s*([^;]+);`));
+	assert.ok(match, `${name} missing`);
+	return match[1].trim();
+}
+
+test('day and night shadows follow the Modora V3 contract', () => {
+	const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../1.0.0/ui/styles.css'), 'utf8');
+	const root = cssBlock(css, ':root');
+	const dark = cssBlock(css, 'html[data-theme="dark"]');
+
+	assert.equal(cssToken(root, '--sh-card'), '5px 5px 0 0 var(--plate), 6px 6px 0 0 var(--seam)');
+	assert.equal(cssToken(root, '--sh-btn'), '3px 3px 0 0 var(--plate), 4px 4px 0 0 var(--seam)');
+	assert.equal(cssToken(root, '--act-edge'), '#161615');
+
+	assert.equal(cssToken(dark, '--sh-btn'), '3px 3px 0 0 var(--plate)');
+	assert.equal(cssToken(dark, '--sh-card'), '5px 5px 0 0 var(--plate)');
+	assert.equal(cssToken(dark, '--act-edge'), '#FF5A1F');
+	assert.equal(cssToken(dark, '--edge'), '#3C3B36');
+	assert.equal(cssToken(dark, '--in-edge'), 'rgba(236,234,228,.16)');
+	const darkShadows = [...dark.matchAll(/--sh-[a-z]+\s*:\s*([^;]+);/g)];
+	assert.ok(darkShadows.length >= 2);
+	for (const shadow of darkShadows) {
+		assert.equal(shadow[1].includes('--seam'), false, shadow[0]);
+		assert.equal(shadow[1].includes('inset'), false, shadow[0]);
+	}
+
+	const primary = css.match(/\.btn-primary\{([^}]+)\}/);
+	assert.ok(primary);
+	assert.match(primary[1], /border:\s*1px solid var\(--act-edge\)/);
+	assert.equal(css.includes('inset 0 1px 0'), false);
+	assert.equal(/#fff(?:fff)?|\bwhite\b/i.test(dark), false);
+
+	const thumb = css.match(/\.acard \.thumb\{([^}]+)\}/);
+	const thumbImg = css.match(/\.acard \.thumb img\{([^}]+)\}/);
+	assert.ok(thumb);
+	assert.ok(thumbImg);
+	assert.match(thumb[1], /aspect-ratio:\s*1\s*\/\s*1/);
+	assert.match(thumbImg[1], /object-fit:\s*cover/);
+	assert.match(thumbImg[1], /object-position:\s*center/);
 });
