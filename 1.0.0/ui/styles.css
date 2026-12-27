@@ -8,7 +8,7 @@
 	--plate:#B8B3A4; --seam:#161615; --z-ink:#161615;
 	--signal:#FF5A1F; --signal-hi:#FF6E38; --signal-text:#C03A07; --on-signal:#161615;
 	--ok-text:#06684A; --danger-text:#C10007;
-	--sh-btn:3px 3px 0 0 var(--plate), 4px 4px 0 0 var(--seam);
+	--sh-btn:3px 3px 0 0 var(--plate);
 	--sh-card:5px 5px 0 0 var(--plate);
 	--thumb-bg:#E4E1D8; --thumb-ink:#9A958A;
 	--font-ui:Rubik, system-ui, "Segoe UI", sans-serif;
@@ -143,8 +143,8 @@ textarea.mono{height:150px;font:500 12px/1.55 var(--font-mono)}
 
 .agrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .acard{position:relative;display:block;width:100%;padding:0;border:1px solid var(--in-edge);background:var(--l2);text-align:left;color:inherit}
-.acard .thumb{position:relative;height:104px;background:var(--thumb-bg);display:grid;place-items:center;overflow:hidden}
-.acard .thumb img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
+.acard .thumb{position:relative;aspect-ratio:1 / 1;background:var(--thumb-bg);display:grid;place-items:center;overflow:hidden}
+.acard .thumb img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
 .acard .cap{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-top:1px solid var(--hairline);font-size:13px}
 .acard .cap .tag{font:500 9.5px/1 var(--font-mono);letter-spacing:.08em;color:var(--ink-3);text-transform:uppercase}
 .acard.sel{border-color:var(--signal)}
