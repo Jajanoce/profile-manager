@@ -1222,7 +1222,7 @@ test('detail canvas uses modular cards, underlined tabs and a sticky action bar'
 	assert.equal(['transparent', 'none'].includes(cssProp(foot, 'background')), false);
 
 	const agrid = cssBlock(css, '.agrid{');
-	assert.equal(cssProp(agrid, 'grid-template-columns'), 'repeat(auto-fill, minmax(140px, 180px))');
+	assert.equal(cssProp(agrid, 'grid-template-columns'), 'repeat(auto-fill, minmax(136px, 152px))');
 
 	const stateView = cssBlock(css, '.state-view{');
 	assert.equal(cssProp(stateView, 'display'), 'flex');
@@ -1230,6 +1230,43 @@ test('detail canvas uses modular cards, underlined tabs and a sticky action bar'
 	assert.equal(cssProp(stateView, 'justify-content'), 'center');
 	assert.equal(cssProp(stateView, 'text-align'), 'center');
 	assert.match(cssProp(cssBlock(css, '.dialog-layer{'), 'place-items'), /center/);
+});
+
+test('header title stays on one line and tightens below 1100px', () => {
+	const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../1.0.0/ui/styles.css'), 'utf8');
+	const h1 = cssBlock(css, 'h1{');
+	assert.equal(cssProp(h1, 'white-space'), 'nowrap');
+	assert.equal(cssProp(cssBlock(css, '.head>div:first-child{'), 'min-width'), '0');
+
+	const half = cssBlock(css, '@media (max-width: 1100px)');
+	assert.equal(cssProp(cssBlock(half, '.head{'), 'gap'), '12px');
+	assert.equal(cssProp(cssBlock(half, 'h1{'), 'font-size'), '23px');
+	assert.equal(cssProp(cssBlock(half, 'h1 .sep{'), 'margin'), '0 6px 0 4px');
+	assert.equal(cssProp(cssBlock(half, '.badge{'), 'margin-left'), '10px');
+});
+
+test('tabs, body and foot align to the card left edge and clear the card shadow', () => {
+	const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../1.0.0/ui/styles.css'), 'utf8');
+	assert.equal(cssProp(cssBlock(css, '.tabs{'), 'padding'), '0 8px 0 0');
+	assert.equal(cssProp(cssBlock(css, '.body{'), 'padding'), '18px 8px 18px 0');
+	assert.equal(cssProp(cssBlock(css, '.foot{'), 'padding'), '10px 8px 12px 0');
+
+	const half = cssBlock(css, '@media (max-width: 1100px)');
+	assert.equal(cssProp(cssBlock(half, '.work{'), 'gap'), '18px');
+
+	const small = cssBlock(css, '@media (max-width: 760px)');
+	assert.equal(cssProp(cssBlock(small, '.tabs{'), 'padding'), '0 8px 0 0');
+
+	const compact = cssBlock(css, '@media (max-height: 700px)');
+	assert.equal(cssProp(cssBlock(compact, '.body{'), 'padding-bottom'), '14px');
+	assert.equal(cssProp(cssBlock(compact, '.mod{'), 'padding-bottom'), '14px');
+});
+
+test('orange active controls use the 1px act-edge border in Day and Night', () => {
+	const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../1.0.0/ui/styles.css'), 'utf8');
+	assert.equal(cssProp(cssBlock(css, '.toggle{'), 'border'), '1px solid var(--act-edge)');
+	assert.equal(cssProp(cssBlock(css, '.ck.on .box{'), 'border-color'), 'var(--act-edge)');
+	assert.equal(cssProp(cssBlock(css, '.sw.off .toggle{'), 'border-color'), 'var(--in-edge)');
 });
 
 test('responsive layout uses container query, compact breakpoint and below-760 stacking', () => {
