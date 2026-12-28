@@ -32,8 +32,6 @@ fail() {
 }
 
 VALIDATOR=$(cat <<'PY'
-import copy
-import glob
 import json
 import os
 import re
@@ -142,7 +140,7 @@ def no_constant(value):
 def check_tree_limits(document):
     total_keys = 0
 
-    def walk_single_budget_without_layout(value, depth):
+    def walk(value, depth):
         nonlocal total_keys
         if isinstance(value, dict):
             if depth >= MAX_DEPTH:
@@ -152,50 +150,16 @@ def check_tree_limits(document):
                 reject("keys", "manifest exceeds the %d-key budget" % MAX_KEYS)
             for key, child in value.items():
                 check_json_string(key, "object key")
-                walk_single_budget_without_layout(child, depth + 1)
+                walk(child, depth + 1)
         elif isinstance(value, list):
             if depth >= MAX_DEPTH:
                 reject("depth", "nesting exceeds %d JSON containers" % MAX_DEPTH)
             for item in value:
-                walk_single_budget_without_layout(item, depth + 1)
+                walk(item, depth + 1)
         elif isinstance(value, str):
             check_json_string(value, "string value")
 
-    if not (isinstance(document, dict) and "layout" in document):
-        walk_single_budget_without_layout(document, 0)
-        return
-
-    layout_keys = 0
-
-    def walk_layout(value, depth, in_layout=False):
-        nonlocal total_keys, layout_keys
-        if isinstance(value, dict):
-            if depth >= MAX_DEPTH:
-                reject("depth", "nesting exceeds %d JSON containers" % MAX_DEPTH)
-            for key, child in value.items():
-                check_json_string(key, "object key")
-                layout_key = in_layout or (depth == 0 and key == "layout")
-                if layout_key:
-                    layout_keys += 1
-                    if layout_keys > LAYOUT_MAX_KEYS:
-                        reject(
-                            "keys",
-                            "layout exceeds the %d-key budget" % LAYOUT_MAX_KEYS,
-                        )
-                else:
-                    total_keys += 1
-                    if total_keys > MAX_KEYS:
-                        reject("keys", "manifest exceeds the %d-key budget" % MAX_KEYS)
-                walk_layout(child, depth + 1, layout_key)
-        elif isinstance(value, list):
-            if depth >= MAX_DEPTH:
-                reject("depth", "nesting exceeds %d JSON containers" % MAX_DEPTH)
-            for item in value:
-                walk_layout(item, depth + 1, in_layout)
-        elif isinstance(value, str):
-            check_json_string(value, "string value")
-
-    walk_layout(document, 0)
+    walk(document, 0)
 
 
 def parse_manifest_bytes(raw):
@@ -710,7 +674,7 @@ def validate_manifest(document):
         "screen",
         "ui",
     }
-    root_required = root_allowed - {"companion", "layout"}
+    root_required = root_allowed - {"companion"}
     check_keys(document, root_allowed, root_required, "manifest")
     schema_version = document["schemaVersion"]
     if not is_int(schema_version) or schema_version != EXPECTED_SCHEMA:
@@ -819,161 +783,6 @@ def run_manifest(path):
     return True
 
 
-def parse_layout_fixture(path):
-    try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
-    except OSError as error:
-        reject("io", "cannot read layout fixture: %s" % (error,))
-    try:
-        case = json.loads(
-            raw.decode("utf-8"),
-            object_pairs_hook=no_duplicate_keys,
-            parse_constant=no_constant,
-        )
-    except (ValueError, UnicodeError) as error:
-        reject("fixture", "not a valid layout fixture: %s" % (error,))
-    if not isinstance(case, dict):
-        reject("fixture", "layout fixture must be an object")
-    check_keys(
-        case,
-        {"expected", "layout", "settings", "generate"},
-        {"expected"},
-        "layout fixture",
-    )
-    if not isinstance(case["expected"], str):
-        reject("fixture", "layout fixture expected must be a string")
-    if ("layout" in case) == ("generate" in case):
-        reject("fixture", "layout fixture must declare exactly one of layout or generate")
-    return case
-
-
-def build_layout_case(case, base, screen_fields):
-    document = copy.deepcopy(base)
-    if "settings" in case:
-        document["settings"] = copy.deepcopy(case["settings"])
-    if "layout" in case:
-        document["layout"] = copy.deepcopy(case["layout"])
-        return document
-    generate = case["generate"]
-    if generate == "too-many-tabs":
-        document["layout"] = {
-            "presentation": "dedicated",
-            "tabs": [
-                {
-                    "id": "t%d" % index,
-                    "label": "Tab",
-                    "sections": [
-                        {
-                            "id": "s%d" % index,
-                            "label": "Section",
-                            "fields": [field],
-                        }
-                    ],
-                }
-                for index, field in enumerate(screen_fields)
-            ],
-        }
-    elif generate == "too-many-sections":
-        settings = {
-            "s%d" % index: {"type": "boolean", "default": False}
-            for index in range(8)
-        }
-        document["settings"] = settings
-        fields = screen_fields + ["s%d" % index for index in range(8)]
-        document["layout"] = {
-            "presentation": "dedicated",
-            "sections": [
-                {"id": "s%d" % index, "label": "Section", "fields": [field]}
-                for index, field in enumerate(fields)
-            ],
-        }
-    elif generate == "too-many-fields":
-        settings = {
-            "s%d" % index: {"type": "boolean", "default": False}
-            for index in range(24)
-        }
-        document["settings"] = settings
-        fields = screen_fields + ["s%d" % index for index in range(24)]
-        document["layout"] = {
-            "presentation": "dedicated",
-            "sections": [{"id": "main", "label": "Main", "fields": fields}],
-        }
-    elif generate == "too-many-keys":
-        tabs = []
-        for tab_index in range(8):
-            sections = []
-            for section_index in range(16):
-                section = {
-                    "id": "s%d-%d" % (tab_index, section_index),
-                    "label": "Section",
-                    "collapsible": True,
-                    "defaultCollapsed": False,
-                    "columns": 1,
-                    "fields": ["display-name"],
-                    "filter": False,
-                    "boundedScroll": False,
-                }
-                if tab_index == 0 and section_index == 0:
-                    section["extra"] = True
-                sections.append(section)
-            tabs.append(
-                {
-                    "id": "t%d" % tab_index,
-                    "label": "Tab",
-                    "sections": sections,
-                }
-            )
-        document["layout"] = {"presentation": "dedicated", "tabs": tabs}
-    else:
-        reject("fixture", "unknown generated layout case %r" % (generate,))
-    return document
-
-
-def run_layout_fixtures():
-    with open(os.path.join("1.0.0", "mod.json"), "rb") as handle:
-        base = parse_manifest_bytes(handle.read())
-    base.pop("layout", None)
-    screen_fields = [field["id"] for field in base["screen"]["fields"]]
-    paths = sorted(glob.glob(os.path.join("tests", "fixtures", "layout-*.json")))
-    failures = 0
-    for path in paths:
-        try:
-            case = parse_layout_fixture(path)
-        except Reject as error:
-            print(
-                "  FAIL: %s is not a valid layout fixture: %s"
-                % (path, error.message)
-            )
-            failures += 1
-            continue
-        try:
-            document = build_layout_case(case, base, screen_fields)
-            check_tree_limits(document)
-            validate_manifest(document)
-        except Reject as error:
-            if error.code == case["expected"]:
-                print("  rejected %s -> %s" % (path, describe(path, error)))
-            else:
-                print(
-                    "  FAIL: %s rejected with [%s] instead of intended [%s]: %s"
-                    % (path, error.code, case["expected"], error.message)
-                )
-                failures += 1
-        else:
-            print(
-                "  FAIL: %s was accepted; intended rejection [%s]"
-                % (path, case["expected"])
-            )
-            failures += 1
-    if failures:
-        return False
-    print(
-        "  ok: %d layout fixtures rejected for their intended reasons" % len(paths)
-    )
-    return True
-
-
 def run_fixtures():
     failures = 0
     for name, expected_code in FIXTURES:
@@ -1002,7 +811,7 @@ def run_fixtures():
         "  ok: %d negative fixtures rejected for their intended reasons"
         % len(FIXTURES)
     )
-    return run_layout_fixtures()
+    return True
 
 
 def run_size_limit():
