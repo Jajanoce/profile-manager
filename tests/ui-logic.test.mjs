@@ -1119,6 +1119,12 @@ function cssToken(block, name) {
 	return match[1].trim();
 }
 
+function cssProp(block, name) {
+	const match = block.match(new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;}]+)`));
+	assert.ok(match, `${name} missing`);
+	return match[1].trim();
+}
+
 test('day and night shadows follow the Modora V3 contract', () => {
 	const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../1.0.0/ui/styles.css'), 'utf8');
 	const root = cssBlock(css, ':root');
@@ -1153,4 +1159,113 @@ test('day and night shadows follow the Modora V3 contract', () => {
 	assert.match(thumb[1], /aspect-ratio:\s*1\s*\/\s*1/);
 	assert.match(thumbImg[1], /object-fit:\s*cover/);
 	assert.match(thumbImg[1], /object-position:\s*center/);
+});
+
+function extractedFunction(source, name) {
+	const marker = `function ${name}(`;
+	const start = source.indexOf(marker);
+	assert.notEqual(start, -1, name);
+	const open = source.indexOf('{', start);
+	assert.notEqual(open, -1, name);
+	let depth = 0;
+	for (let i = open; i < source.length; i++) {
+		if (source[i] === '{') depth += 1;
+		else if (source[i] === '}') {
+			depth -= 1;
+			if (depth === 0) return source.slice(open + 1, i);
+		}
+	}
+	assert.fail(`unclosed ${name}`);
+}
+
+test('layout caps content width and uses content-hugging work and sidebar', () => {
+	const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../1.0.0/ui/styles.css'), 'utf8');
+	const mod = cssBlock(css, '.mod{');
+	assert.equal(cssProp(mod, 'max-width'), '1320px');
+	assert.equal(cssProp(mod, 'margin-inline'), 'auto');
+	assert.equal(cssProp(mod, 'width'), '100%');
+
+	const work = cssBlock(css, '.work{');
+	assert.equal(cssProp(work, 'align-items'), 'start');
+	assert.match(cssProp(work, 'grid-template-columns'), /minmax\(0,\s*1fr\)/);
+
+	const aside = cssBlock(css, 'aside.panel{');
+	assert.equal(cssProp(aside, 'align-self'), 'start');
+	assert.equal(cssProp(aside, 'max-height'), '100%');
+	assert.equal(cssProp(cssBlock(css, '.plist{'), 'overflow'), 'auto');
+});
+
+test('detail canvas uses modular cards, underlined tabs and a sticky action bar', () => {
+	const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../1.0.0/ui/styles.css'), 'utf8');
+	const detail = cssBlock(css, '#detail{');
+	assert.equal(cssProp(detail, 'border'), '0');
+	assert.equal(cssProp(detail, 'background'), 'transparent');
+	assert.equal(cssProp(detail, 'box-shadow'), 'none');
+
+	const tabs = cssBlock(css, '.tabs{');
+	assert.equal(cssProp(tabs, 'border-bottom'), '1px solid var(--hairline)');
+	assert.equal(cssProp(tabs, 'background'), 'transparent');
+
+	const two = cssBlock(css, '.two{');
+	assert.equal(cssProp(two, 'align-items'), 'start');
+	assert.equal(/height\s*:\s*100%/.test(two), false);
+
+	const card = cssBlock(css, '.card{');
+	assert.equal(cssProp(card, 'height'), 'auto');
+	assert.equal(cssProp(card, 'align-self'), 'start');
+	assert.equal(cssProp(card, 'border'), '1px solid var(--edge)');
+	assert.equal(cssProp(card, 'box-shadow'), 'var(--sh-card)');
+
+	const foot = cssBlock(css, '.foot{');
+	assert.equal(cssProp(foot, 'position'), 'sticky');
+	assert.equal(cssProp(foot, 'bottom'), '0');
+	assert.equal(['transparent', 'none'].includes(cssProp(foot, 'background')), false);
+
+	const agrid = cssBlock(css, '.agrid{');
+	assert.equal(cssProp(agrid, 'grid-template-columns'), 'repeat(auto-fill, minmax(140px, 180px))');
+
+	const stateView = cssBlock(css, '.state-view{');
+	assert.equal(cssProp(stateView, 'display'), 'flex');
+	assert.equal(cssProp(stateView, 'align-items'), 'center');
+	assert.equal(cssProp(stateView, 'justify-content'), 'center');
+	assert.equal(cssProp(stateView, 'text-align'), 'center');
+	assert.match(cssProp(cssBlock(css, '.dialog-layer{'), 'place-items'), /center/);
+});
+
+test('responsive layout uses container query, compact breakpoint and below-760 stacking', () => {
+	const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../1.0.0/ui/styles.css'), 'utf8');
+	const half = cssBlock(css, '@media (max-width: 1100px)');
+	assert.match(half, /\.work\{[^}]*220px/);
+	const small = cssBlock(css, '@media (max-width: 760px)');
+	assert.match(small, /\.work\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+	const compact = cssBlock(css, '@media (max-height: 700px)');
+	assert.match(compact, /\.mod\{[^}]*padding/);
+	assert.match(compact, /h1\{[^}]*font-size/);
+	const narrow = cssBlock(css, '@container detail (max-width: 720px)');
+	assert.match(narrow, /\.two\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+});
+
+test('app.js wraps every numbered section in its own card', () => {
+	const app = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../1.0.0/ui/app.js'), 'utf8');
+	const cardPattern = /h\('section',\s*\{\s*className:\s*'card'\s*\}\)/g;
+
+	const identity = extractedFunction(app, 'buildIdentity');
+	assert.equal((identity.match(cardPattern) || []).length, 3);
+	assert.match(identity, /Profile & Identity/);
+	assert.match(identity, /Personality/);
+	assert.match(identity, /System Prompt/);
+	assert.match(identity, /Start from default/);
+
+	const appearance = extractedFunction(app, 'buildAppearance');
+	assert.equal((appearance.match(cardPattern) || []).length, 2);
+	assert.match(appearance, /Appearance/);
+	assert.match(appearance, /Voice \/ TTS/);
+
+	const idle = extractedFunction(app, 'buildIdleColumn');
+	assert.equal((idle.match(cardPattern) || []).length, 1);
+	assert.match(idle, /Base Behavior/);
+
+	const emote = extractedFunction(app, 'buildEmoteColumn');
+	assert.equal((emote.match(cardPattern) || []).length, 1);
+	assert.match(emote, /Emotes/);
 });

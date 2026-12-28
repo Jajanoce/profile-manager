@@ -186,8 +186,8 @@
     "files": [
       {
         "path": "ui/app.js",
-        "sha256": "5ed0e4d307de02349f1bb3f1e118f86e63d3cf58518ad74ddc7b0e0bd8256ca9",
-        "bytes": 58251
+        "sha256": "2727b0d4ff1e6c5d4ca0ae3721960e38bffeb1b13a7321b0efffe60df16640f8",
+        "bytes": 58544
       },
       {
         "path": "ui/index.html",
@@ -201,8 +201,8 @@
       },
       {
         "path": "ui/styles.css",
-        "sha256": "82d8ffe744165187955dfe8e36b68bd856c9cabae845b524dd157b1592890b96",
-        "bytes": 13989
+        "sha256": "4bfbc5a239dd537746de625995ecfb8ac15222d6804b45c855a69b1b0850d572",
+        "bytes": 15621
       }
     ]
   }

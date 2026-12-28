@@ -750,13 +750,14 @@
 	function buildIdentity() {
 		var view = h('div', { attrs: { 'data-tab': 'identity' } });
 		var two = h('div', { className: 'two' });
-		var left = h('div');
+		var left = h('section', { className: 'card' });
 		left.appendChild(h('div', { className: 'sec-h' }, h('div', { className: 't' }, h('span', { className: 'n', text: '01' }), h('h2', { text: 'Profile & Identity' }))));
 		left.appendChild(labeledInput('display-name', 'Profile name', 'Shown in the profile list only.'));
 		left.appendChild(labeledInput('companion-name', 'Companion name', "What you'll call your companion."));
 		left.appendChild(labeledInput('notes', 'Notes', ''));
-		var right = h('div');
-		right.appendChild(h('div', { className: 'sec-h' }, h('div', { className: 't' }, h('span', { className: 'n', text: '02' }), h('h2', { text: 'Personality' }))));
+		var right = h('div', { className: 'stack' });
+		var personalityCard = h('section', { className: 'card' });
+		personalityCard.appendChild(h('div', { className: 'sec-h' }, h('div', { className: 't' }, h('span', { className: 'n', text: '02' }), h('h2', { text: 'Personality' }))));
 		var personality = h('div', { className: 'field' });
 		personality.appendChild(h('label', { className: 'lbl', attrs: { for: 'field-personality' }, text: 'Core personality' }));
 		var area = h('textarea', { className: 'ta', attrs: { id: 'field-personality', rows: '6' } });
@@ -764,8 +765,9 @@
 		personality.appendChild(area);
 		personality.appendChild(h('div', { className: 'help', text: 'How your companion speaks, behaves, and sees the world. ' + logic.PERSONALITY_HINT }));
 		personality.appendChild(h('p', { className: 'field-error', attrs: { id: 'error-personality', role: 'alert' }, text: fieldError('personality') }));
-		right.appendChild(personality);
-		var prompt = h('section', { className: 'block' });
+		personalityCard.appendChild(personality);
+		right.appendChild(personalityCard);
+		var promptCard = h('section', { className: 'card' });
 		var promptHead = h('div', { className: 'sec-h' });
 		promptHead.appendChild(h('div', { className: 't' }, h('span', { className: 'n', text: '03' }), h('h2', { text: 'System Prompt' })));
 		var start = h('button', { className: 'btn btn-sm', attrs: { type: 'button' }, text: 'Start from default' });
@@ -776,7 +778,7 @@
 			refreshDirty();
 		});
 		promptHead.appendChild(start);
-		prompt.appendChild(promptHead);
+		promptCard.appendChild(promptHead);
 		var promptField = h('div', { className: 'field' });
 		promptField.appendChild(h('label', { className: 'lbl', attrs: { for: 'field-system-prompt' }, text: 'System prompt' }));
 		var promptArea = h('textarea', { className: 'ta mono', attrs: { id: 'field-system-prompt', rows: '7' } });
@@ -784,8 +786,8 @@
 		promptField.appendChild(promptArea);
 		promptField.appendChild(h('div', { className: 'help', text: "Leave empty to use Modora's default prompt." }));
 		promptField.appendChild(h('p', { className: 'field-error', attrs: { id: 'error-system-prompt', role: 'alert' }, text: fieldError('system-prompt') }));
-		prompt.appendChild(promptField);
-		right.appendChild(prompt);
+		promptCard.appendChild(promptField);
+		right.appendChild(promptCard);
 		two.appendChild(left);
 		two.appendChild(right);
 		view.appendChild(two);
@@ -795,7 +797,7 @@
 	function buildAppearance() {
 		var view = h('div', { attrs: { 'data-tab': 'appearance' } });
 		var two = h('div', { className: 'two' });
-		var left = h('div');
+		var left = h('section', { className: 'card' });
 		var head = h('div', { className: 'sec-h' });
 		head.appendChild(h('div', { className: 't' }, h('span', { className: 'n', text: '01' }), h('h2', { text: 'Appearance' })));
 		head.appendChild(h('span', { className: 'meta', text: state.catalog.avatars.length + (state.catalog.avatars.length === 1 ? ' model' : ' models') }));
@@ -803,7 +805,7 @@
 		left.appendChild(buildAvatarGrid());
 		left.appendChild(h('div', { className: 'help', text: 'Avatar applied to the companion while this profile is active. Also shown in Settings → Character.' }));
 		left.appendChild(h('p', { className: 'field-error', attrs: { id: 'error-avatar-ref', role: 'alert' }, text: fieldError('avatar-ref') || fieldError('avatarId') }));
-		var right = h('div');
+		var right = h('section', { className: 'card' });
 		right.appendChild(h('div', { className: 'sec-h' }, h('div', { className: 't' }, h('span', { className: 'n', text: '02' }), h('h2', { text: 'Voice / TTS' }))));
 		right.appendChild(buildProviderField());
 		right.appendChild(buildModelField());
@@ -944,7 +946,7 @@
 	}
 
 	function buildIdleColumn() {
-		var column = h('div');
+		var column = h('section', { className: 'card' });
 		column.appendChild(h('div', { className: 'sec-h' }, h('div', { className: 't' }, h('span', { className: 'n', text: '01' }), h('h2', { text: 'Base Behavior' }))));
 		var pool = Array.isArray(state.draft['idle-pool']) ? state.draft['idle-pool'] : [];
 		var poolHead = h('div', { className: 'sec-h' });
@@ -1000,7 +1002,7 @@
 	}
 
 	function buildEmoteColumn() {
-		var column = h('div');
+		var column = h('section', { className: 'card' });
 		var emotes = Array.isArray(state.draft['enabled-emotes']) ? state.draft['enabled-emotes'] : [];
 		var head = h('div', { className: 'sec-h' });
 		head.appendChild(h('div', { className: 't' }, h('span', { className: 'n', text: '02' }), h('h2', { text: 'Emotes' })));
