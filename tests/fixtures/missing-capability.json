@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "kind": "screens",
   "id": "modora.profile-manager",
   "version": "1.0.0",
@@ -59,7 +59,7 @@
         "id": "idle-set",
         "label": "Idle",
         "type": "id-set",
-        "maxItems": 4,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -74,7 +74,7 @@
         "id": "gesture-set",
         "label": "Gesture",
         "type": "id-set",
-        "maxItems": 8,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -82,7 +82,7 @@
         "id": "photo-poses",
         "label": "Photo poses",
         "type": "id-set",
-        "maxItems": 8,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -99,6 +99,21 @@
       "edit",
       "delete",
       "select"
+    ]
+  },
+  "ui": {
+    "entry": "ui/index.html",
+    "files": [
+      {
+        "path": "ui/index.html",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "bytes": 100
+      },
+      {
+        "path": "ui/app.js",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "bytes": 50
+      }
     ]
   }
 }

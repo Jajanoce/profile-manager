@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "kind": "screens",
   "id": "modora.profile-manager",
   "version": "1.0.0",
@@ -60,7 +60,7 @@
         "id": "idle-set",
         "label": "Idle",
         "type": "id-set",
-        "maxItems": 4,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -75,7 +75,7 @@
         "id": "gesture-set",
         "label": "Gesture",
         "type": "id-set",
-        "maxItems": 8,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -83,7 +83,7 @@
         "id": "photo-poses",
         "label": "Photo poses",
         "type": "id-set",
-        "maxItems": 8,
+        "maxItems": 64,
         "maxItemLength": 32,
         "default": []
       },
@@ -93,6 +93,85 @@
         "required": true,
         "type": "boolean",
         "default": false
+      },
+      {
+        "id": "companion-name",
+        "label": "Companion name",
+        "type": "string",
+        "maxLength": 255,
+        "default": ""
+      },
+      {
+        "id": "notes",
+        "label": "Notes",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "personality",
+        "label": "Personality",
+        "type": "text",
+        "maxLength": 8192,
+        "default": ""
+      },
+      {
+        "id": "system-prompt",
+        "label": "System prompt",
+        "type": "text",
+        "maxLength": 8192,
+        "default": ""
+      },
+      {
+        "id": "tts-provider",
+        "label": "TTS provider",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "tts-model",
+        "label": "TTS model",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "tts-voice",
+        "label": "TTS voice",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "avatar-ref",
+        "label": "Companion avatar",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "idle-pool",
+        "label": "Idle pool",
+        "type": "id-set",
+        "maxItems": 64,
+        "maxItemLength": 64,
+        "default": []
+      },
+      {
+        "id": "thinking-id",
+        "label": "Thinking clip",
+        "type": "string",
+        "maxLength": 2048,
+        "default": ""
+      },
+      {
+        "id": "enabled-emotes",
+        "label": "Emotes",
+        "type": "id-set",
+        "maxItems": 64,
+        "maxItemLength": 64,
+        "default": []
       }
     ],
     "actions": [
@@ -102,56 +181,28 @@
       "select"
     ]
   },
-  "layout": {
-    "presentation": "dedicated",
-    "tabs": [
+  "ui": {
+    "entry": "ui/index.html",
+    "files": [
       {
-        "id": "general",
-        "label": "General",
-        "sections": [
-          {
-            "id": "general",
-            "label": "General",
-            "fields": [
-              "display-name",
-              "enabled",
-              "character-brief"
-            ]
-          }
-        ]
+        "path": "ui/app.js",
+        "sha256": "5ed0e4d307de02349f1bb3f1e118f86e63d3cf58518ad74ddc7b0e0bd8256ca9",
+        "bytes": 58251
       },
       {
-        "id": "voice-avatar",
-        "label": "Voice & Avatar",
-        "sections": [
-          {
-            "id": "voice-avatar",
-            "label": "Voice & Avatar",
-            "columns": 2,
-            "fields": [
-              "voice-id",
-              "avatar-id"
-            ]
-          }
-        ]
+        "path": "ui/index.html",
+        "sha256": "c34c2c3da2ba8bc0144927dd86645a54eba00613b47a657c2f9acbe3b72676f6",
+        "bytes": 1555
       },
       {
-        "id": "animations",
-        "label": "Animations & Poses",
-        "sections": [
-          {
-            "id": "animations",
-            "label": "Animations & Poses",
-            "fields": [
-              "thinking-clip",
-              "idle-set",
-              "gesture-set",
-              "photo-poses"
-            ],
-            "filter": true,
-            "boundedScroll": true
-          }
-        ]
+        "path": "ui/logic.js",
+        "sha256": "6407cea329804d3aa23bb1bfdf830f48b8be20a2ead964041a9e15ecf2d032e8",
+        "bytes": 49409
+      },
+      {
+        "path": "ui/styles.css",
+        "sha256": "82d8ffe744165187955dfe8e36b68bd856c9cabae845b524dd157b1592890b96",
+        "bytes": 13989
       }
     ]
   }

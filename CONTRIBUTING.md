@@ -1,8 +1,8 @@
 # Contributing to Profile Manager
 
 Profile Manager is a small declarative mod package for Modora. Contributions
-that improve the package, its validator, its compatibility harness or its
-documentation are welcome.
+that improve the package, its own UI, its validator, its compatibility harness
+or its documentation are welcome.
 
 This is a local-only repository with no remote configured. Coordinate changes
 with the repository owner before editing, keep changes focused on one topic, and
@@ -10,42 +10,53 @@ do not rewrite history, tags or `1.0.0/mod.json` bytes unintentionally.
 
 ## Ground rules
 
-- **Do not reformat `1.0.0/mod.json`.** Its bytes are the package identity and
-  are pinned by `SHA256SUMS`; even whitespace or key-order changes alter the
-  SHA-256 digest. If a manifest change is intentional, update `SHA256SUMS` in
-  the same change and explain why.
-- **Do not write to `core/`.** The core checkout is a read-only reference for
-  the compatibility harness; it must stay at the pinned commit and unchanged
-  status.
-- Do not commit generated `.host-compat/` build output or
+- **Do not hand-edit `1.0.0/mod.json`'s `ui` block or `SHA256SUMS`.** Its bytes
+  are the package identity and are covered by `SHA256SUMS`. After changing
+  anything under `1.0.0/ui/**`, run `sh tests/ui-manifest-sync.sh --write` to
+  deterministically regenerate the `ui` block (`entry` plus sorted `ui.files`
+  with lowercase SHA-256 and exact bytes) and then `SHA256SUMS` (including the
+  manifest's own new hash). For an intentional manifest change outside the
+  `ui` block, explain why in the change.
+- **Do not write to the host reference or `core/`.** The host reference
+  (`../../../tasks/mod-host-custom-ui`) is a read-only source for the
+  compatibility harness at pinned commit
+  `8d3678049bccc198cf7d4253fca5799338c44cba`; neither it nor `core/` may be
+  modified, built in place, or have files created inside them.
+- Do not commit generated `.host-compat/` build/extraction output or
   `tests/host-compat/Cargo.lock` (both are ignored).
 
 ## Validating changes
 
-Run the structural validator (needs `sh`, `sha256sum` and `python3`):
+Run the UI logic tests with Node's built-in runner, the structural validator
+and the UI sync check (needs `node`, `sh`, `sha256sum` and `python3`):
 
 ```sh
+node --test tests/ui-logic.test.mjs
 sh tests/package-validate.sh
+sh tests/ui-manifest-sync.sh --check
 ```
 
-When the read-only layout worktree at the pinned `9f3c300` commit and an offline
-Cargo cache for the crates declared in `tests/host-compat/Cargo.toml` are
-available, also run the real host-contract check:
+When the read-only host reference checkout at the pinned `8d36780` commit and
+an offline Cargo cache for the crates declared in `tests/host-compat/Cargo.toml`
+are available, also run the real host-contract check:
 
 ```sh
 sh tests/host-compat-check.sh
 ```
 
-`CORE_DIR` may point to another path only if it resolves to the same canonical
-`../../../tasks/mod-host-declarative-layout` worktree. The script self-tests its helpers with
-`sh tests/host-compat-check.sh --self-test` (or `--self-test-hash`). CI runs
-only `tests/package-validate.sh`, because the host-compat check needs the
-`../../../tasks/mod-host-declarative-layout` checkout and a local cargo cache.
+`HOST_REF_DIR` may point to another path only if it resolves to a Git checkout
+whose HEAD is the pinned commit `8d3678049bccc198cf7d4253fca5799338c44cba`. The
+script self-tests its helpers with `sh tests/host-compat-check.sh --self-test`
+(or `--self-test-hash`). CI runs `node --test tests/ui-logic.test.mjs` and
+`tests/package-validate.sh`, because the host-compat check needs the host
+checkout and a local cargo cache.
 
 ## Checklist
 
+- [ ] `node --test tests/ui-logic.test.mjs` passes
+- [ ] `sh tests/ui-manifest-sync.sh --write` run after any `1.0.0/ui/**` change, then `--check` passes
 - [ ] `sh tests/package-validate.sh` passes
-- [ ] `sh tests/host-compat-check.sh` passes when core and the cargo cache are available
+- [ ] `sh tests/host-compat-check.sh` passes when the host reference and the cargo cache are available
 - [ ] `1.0.0/mod.json` and `SHA256SUMS` are unchanged unless the package change is intentional
 - [ ] Documentation is updated when behavior, limitations or prerequisites change
 

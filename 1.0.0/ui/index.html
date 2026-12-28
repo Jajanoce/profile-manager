@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-view="identity" data-state="standby">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Profile Manager</title>
+	<link rel="stylesheet" href="styles.css">
+	<script src="logic.js" defer></script>
+	<script src="app.js" defer></script>
+</head>
+<body>
+	<div class="screen">
+		<div class="mod">
+			<header class="head" id="app-header"></header>
+			<div class="strip" id="standby-strip">
+				<b>Standby</b>
+				<span id="strip-text">Manual change detected in Modora Settings. Your saved profiles were not modified.</span>
+			</div>
+			<div class="work">
+				<aside class="panel" aria-label="Profiles">
+					<div class="side-head">
+						<span class="eyebrow" id="profiles-count">Profiles (0)</span>
+						<button type="button" class="btn btn-sm btn-primary" id="new-btn">+ New</button>
+					</div>
+					<label class="search" for="profile-search">
+						<span class="sr-only">Search profiles</span>
+						<input type="search" id="profile-search" placeholder="Search profiles…" autocomplete="off" spellcheck="false">
+					</label>
+					<div class="plist" id="profile-list" role="listbox" aria-label="Profile list"></div>
+					<div class="side-foot" id="sidebar-foot">
+						<span>0 profiles</span><span>50 max</span>
+					</div>
+				</aside>
+				<main class="panel" id="detail">
+					<div class="detail-root" id="detail-root"></div>
+				</main>
+			</div>
+		</div>
+	</div>
+	<div class="dialog-layer" id="dialog-layer" hidden></div>
+</body>
+</html>
