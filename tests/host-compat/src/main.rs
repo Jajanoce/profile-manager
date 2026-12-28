@@ -59,7 +59,7 @@ fn main() {
     check(candidate.bytes == original, "candidate bytes differ from file bytes");
     check(candidate.manifest.kind() == ModKind::Screens, "manifest kind is not screens");
     check(candidate.manifest.id() == "modora.profile-manager", "unexpected manifest id");
-    check(candidate.manifest.version().to_string() == "1.0.0", "unexpected manifest version");
+    check(candidate.manifest.version().to_string() == "1.1.0", "unexpected manifest version");
     let caps: Vec<&str> = candidate.manifest.capabilities().iter().map(String::as_str).collect();
     check(caps == ["ui.screens", "companion.profile"], "capabilities must be exactly [ui.screens, companion.profile]");
     let screens: &ScreensManifest = match &candidate.manifest {
@@ -76,7 +76,7 @@ fn main() {
         "hostApi must be exactly {min: 1.0.0, max: 1.0.0}",
     );
     println!("  ok: host strict_json + manifest v5 parser accepts the exact package bytes");
-    println!("  ok: schemaVersion=5, kind=screens, id=modora.profile-manager, version=1.0.0");
+    println!("  ok: schemaVersion=5, kind=screens, id=modora.profile-manager, version=1.1.0");
     println!("  ok: hostApi is exactly 1.0.0..1.0.0 and capabilities are exactly [ui.screens, companion.profile]");
 
     let ui = candidate.ui.as_ref()

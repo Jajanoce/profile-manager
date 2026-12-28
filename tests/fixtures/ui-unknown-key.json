@@ -2,7 +2,7 @@
   "schemaVersion": 5,
   "kind": "screens",
   "id": "modora.profile-manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "hostApi": {
     "min": "1.0.0",
     "max": "1.0.0"
